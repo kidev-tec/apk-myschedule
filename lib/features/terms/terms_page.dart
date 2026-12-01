@@ -13,7 +13,7 @@ class TermsPage extends StatelessWidget {
   static const _terms = '''
 **Termos de Uso — AGENVA**
 
-*Última atualização: 09/09/2026*
+*Última atualização: 01/12/2026*
 
 ## 1. O que é o app
 
@@ -55,10 +55,10 @@ manutenções. Não garantimos que o serviço seja ininterrupto.
 
 ## 7. Assinatura e cancelamento
 
-O app oferece período de teste gratuito. Após o período, é necessária
-uma assinatura ativa para continuar criando e editando agendamentos.
-Você pode cancelar quando quiser — os dados permanecem legíveis
-(somente leitura).
+O uso do AGENVA exige assinatura ativa, cobrada mensalmente. O valor atual
+(R\$ 29,90/mês) é um preço promocional de lançamento, por tempo limitado, e
+poderá ser reajustado no futuro, com comunicação prévia. Você pode cancelar
+quando quiser — os dados permanecem legíveis (somente leitura).
 
 ## 8. Alterações destes termos
 

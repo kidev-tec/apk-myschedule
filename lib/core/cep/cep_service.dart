@@ -21,7 +21,7 @@ class CepException implements Exception {
   String toString() => message;
 }
 
-/// Busca de CEP no ViaCEP (gratuito, sem chave). Chamada direta do app —
+/// Busca de CEP no ViaCEP (serviço público, sem chave). Chamada direta do app —
 /// não passa pela API do AGENVA nem leva o token do usuário.
 class CepService {
   final Dio _dio;

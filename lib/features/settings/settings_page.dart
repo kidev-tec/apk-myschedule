@@ -7,10 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dio/dio.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 import 'account_kind_card.dart';
 import 'logo_service.dart';
+import '../paywall/subscription_checkout.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_config.dart';
 import '../../core/segment/segment_preset.dart';
@@ -240,128 +240,50 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  String get _subscriptionStatus =>
-      _me?['subscription_status'] as String? ?? 'trial';
+  String? get _subscriptionStatus =>
+      _me?['subscription_status'] as String?;
 
   bool _loadingSubscription = false;
 
-  /// Pede o CPF antes do checkout — o Asaas rejeita cobrança sem CPF/CNPJ
-  /// do pagador (descoberta do sandbox, Fase D). Aceita com ou sem máscara.
+  /// Checkout Asaas reaproveitado (RF-F3): diálogo CPF → POST → browser.
   Future<void> _askCpfAndCheckout() async {
-    final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Seu CPF'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          maxLength: 11,
-          decoration: const InputDecoration(
-            labelText: 'CPF (só números)',
-            hintText: '000.000.000-00',
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Continuar')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final cpf = ctrl.text.trim();
-    if (cpf.length != 11) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('CPF precisa ter 11 números')));
-      return;
-    }
-    await _startCheckout(cpf);
-  }
-
-  /// Checkout Asaas: cria a cobrança no backend e abre a página de pagamento
-  /// no browser. Ao voltar, "Já paguei — atualizar" refaz o GET /me (o estado
-  /// novo vem do webhook, que é a única fonte de verdade).
-  Future<void> _startCheckout(String cpf) async {
     setState(() => _loadingSubscription = true);
     try {
-      final api = widget.api ?? ApiClient();
-      final resp = await api.dio.post('/billing/checkout', data: {
-        'cpf_cnpj': cpf,
-      });
-      final invoiceUrl = resp.data['invoiceUrl'] as String?;
-      if (!mounted) return;
-      if (invoiceUrl == null || invoiceUrl.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'Não foi possível gerar o link de pagamento. Tente novamente.')));
-        return;
-      }
-      await launchUrl(Uri.parse(invoiceUrl),
-          mode: LaunchMode.externalApplication);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        duration: const Duration(seconds: 8),
-        action: SnackBarAction(
-          label: 'Já paguei — atualizar',
-          onPressed: _loadMe,
-        ),
-        content: const Text(
-            'Finalize o pagamento na página que abriu. Depois toque em atualizar.'),
-      ));
-    } on DioException catch (e) {
-      if (mounted) {
-        final data = e.response?.data;
-        final msg = data is Map<String, dynamic> && data['error'] is String
-            ? data['error'] as String
-            : 'Cobrança indisponível no momento';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Cobrança indisponível no momento')));
-      }
+      await runCpfCheckout(
+        context: context,
+        api: widget.api ?? ApiClient(),
+        onRefresh: _loadMe,
+      );
+    } finally {
+      if (mounted) setState(() => _loadingSubscription = false);
     }
-    if (mounted) setState(() => _loadingSubscription = false);
   }
 
   String get _subscriptionLabel {
-    final status = _me?['subscription_status'] as String? ?? 'trial';
-    final trialEnds = _me?['trial_ends_at'] as String?;
-    switch (status) {
+    switch (_subscriptionStatus) {
       case 'active':
         return 'Assinatura ativa';
+      case 'pilot':
+        return 'Acesso liberado — grupo piloto'; // CP-6
+      case 'incomplete':
+        return 'Assine o AGENVA'; // CP-4
       case 'canceled':
         return 'Assinatura cancelada';
       case 'past_due':
         return 'Pagamento pendente';
-      default: // trial
-        if (trialEnds == null) return 'Período de teste';
-        final end = DateTime.tryParse(trialEnds);
-        if (end == null) return 'Período de teste';
-        final days = end.difference(DateTime.now()).inDays;
-        return days >= 0
-            ? "Teste: $days dia${days == 1 ? '' : 's'} restantes"
-            : 'Teste encerrado';
+      default: // desconhecido → trata como incomplete (fail-closed)
+        return 'Assine o AGENVA';
     }
   }
 
   Color get _subscriptionColor {
-    final status = _me?['subscription_status'] as String? ?? 'trial';
-    if (status == 'active') return Colors.green;
-    if (status == 'trial') {
-      final end = DateTime.tryParse(_me?['trial_ends_at'] as String? ?? '');
-      if (end == null || end.isAfter(DateTime.now())) {
-        return AppColors.primaryOf(context);
-      }
+    switch (_subscriptionStatus) {
+      case 'active':
+      case 'pilot':
+        return Colors.green;
+      default:
+        return AppColors.error;
     }
-    return AppColors.error;
   }
 
   Future<void> _signOut() async {
@@ -543,24 +465,63 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             _skeletonTile(),
             _skeletonTile(),
           ],
-          // Assinatura (RF-14) — card reflete o estado do webhook (Fase B);
-          // botão de assinar aparece em todo estado que não seja active.
+          // Assinatura (RF-14) — card reflete o estado do webhook;
+          // botão de assinar aparece em todo estado que não seja
+          // active/pilot (pilot nunca paga, RF-F5).
           if (_me != null)
             Card(
-              child: ListTile(
-                leading:
-                    Icon(Icons.workspace_premium, color: _subscriptionColor),
-                title: Text(_subscriptionLabel),
-                subtitle: _subscriptionStatus == 'past_due'
-                    ? const Text('Confira no seu e-mail')
-                    : Text(_me?['name'] as String? ?? ''),
-                trailing: _subscriptionStatus != 'active'
-                    ? TextButton(
-                        onPressed:
-                            _loadingSubscription ? null : _askCpfAndCheckout,
-                        child: const Text('Assinar agora'),
-                      )
-                    : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ListTile(
+                    leading:
+                        Icon(Icons.workspace_premium, color: _subscriptionColor),
+                    title: Text(_subscriptionLabel),
+                    subtitle: _subscriptionStatus == 'past_due'
+                        ? const Text('Confira no seu e-mail')
+                        : Text(_me?['name'] as String? ?? ''),
+                    trailing: (_subscriptionStatus != 'active' &&
+                            _subscriptionStatus != 'pilot')
+                        ? TextButton(
+                            onPressed: _loadingSubscription
+                                ? null
+                                : _askCpfAndCheckout,
+                            child: const Text('Assinar agora'),
+                          )
+                        : null,
+                  ),
+                  // RF-F4: preço promocional no card (CP-2 + CP-1, sem prazo)
+                  if (_subscriptionStatus != 'active' &&
+                      _subscriptionStatus != 'pilot')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'R\$ 29,90/mês',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .tertiaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'Preço promocional de lançamento — por tempo limitado',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
           const SizedBox(height: 8),
