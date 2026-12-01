@@ -48,7 +48,8 @@ Future<void> runCpfCheckout({
         const SnackBar(content: Text('CPF precisa ter 11 números')));
     return;
   }
-  await startCheckout(context: context, api: api, cpf: cpf, onRefresh: onRefresh);
+  await startCheckout(
+      context: context, api: api, cpf: cpf, onRefresh: onRefresh);
 }
 
 /// Cria a cobrança no backend e abre a página de pagamento no browser.
@@ -88,8 +89,7 @@ Future<void> startCheckout({
       final msg = data is Map<String, dynamic> && data['error'] is String
           ? data['error'] as String
           : 'Cobrança indisponível no momento';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(msg)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   } catch (e) {
     if (context.mounted) {

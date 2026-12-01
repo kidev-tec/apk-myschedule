@@ -46,9 +46,9 @@ class _PaywallPageState extends State<PaywallPage> {
       // webhook ainda não confirmou — segue aguardando o pagamento
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         duration: Duration(seconds: 6),
-        content: Text(
-            'Ainda não vimos o pagamento. Se já pagou, aguarde um momento '
-            'e toque de novo.'),
+        content:
+            Text('Ainda não vimos o pagamento. Se já pagou, aguarde um momento '
+                'e toque de novo.'),
       ));
       return;
     }

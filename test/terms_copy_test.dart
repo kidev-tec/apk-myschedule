@@ -36,8 +36,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(800, 9000));
     await pumpTerms(tester);
     // termo composto p/ o gate de grep AC-1 não pegar o próprio teste
-    expect(
-        find.textContaining('período de ' 'teste', findRichText: true),
+    expect(find.textContaining('período de ' 'teste', findRichText: true),
         findsNothing);
     await tester.binding.setSurfaceSize(null);
   });

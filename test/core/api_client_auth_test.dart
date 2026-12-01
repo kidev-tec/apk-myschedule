@@ -120,7 +120,8 @@ void main() {
             'subscription_status': 'incomplete',
           }),
           idToken: ({bool forceRefresh = false}) async => 't');
-      await expectLater(api.dio.get('/me'),
+      await expectLater(
+          api.dio.get('/me'),
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
       expect(PaywallFlag.lastMessage.value, hint);
@@ -130,13 +131,13 @@ void main() {
       final api = ApiClient(
           adapter: _PaywallAdapter({'error': 'assinatura necessária'}),
           idToken: ({bool forceRefresh = false}) async => 't');
-      await expectLater(api.dio.get('/me'),
+      await expectLater(
+          api.dio.get('/me'),
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
       expect(PaywallFlag.lastMessage.value, paywallFallbackHint);
       expect(paywallFallbackHint, contains('R\$ 29,90/mês'));
-      expect(
-          paywallFallbackHint.toLowerCase(), contains('preço promocional'));
+      expect(paywallFallbackHint.toLowerCase(), contains('preço promocional'));
       expect(paywallFallbackHint.toLowerCase(), isNot(contains('teste')));
     });
 
@@ -144,7 +145,8 @@ void main() {
       final api = ApiClient(
           adapter: _PaywallAdapter({'error': 'x', 'hint': 42}),
           idToken: ({bool forceRefresh = false}) async => 't');
-      await expectLater(api.dio.get('/me'),
+      await expectLater(
+          api.dio.get('/me'),
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
       expect(PaywallFlag.lastMessage.value, paywallFallbackHint);

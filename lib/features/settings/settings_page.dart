@@ -240,8 +240,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  String? get _subscriptionStatus =>
-      _me?['subscription_status'] as String?;
+  String? get _subscriptionStatus => _me?['subscription_status'] as String?;
 
   bool _loadingSubscription = false;
 
@@ -474,8 +473,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ListTile(
-                    leading:
-                        Icon(Icons.workspace_premium, color: _subscriptionColor),
+                    leading: Icon(Icons.workspace_premium,
+                        color: _subscriptionColor),
                     title: Text(_subscriptionLabel),
                     subtitle: _subscriptionStatus == 'past_due'
                         ? const Text('Confira no seu e-mail')

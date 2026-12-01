@@ -85,7 +85,8 @@ void main() {
 
   group('resolveEntryRoute (gate §4 da SPEC)', () {
     test('incomplete → /paywall (paywall direto, ADR-1)', () async {
-      final adapter = DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       final api = _client(adapter);
       adapter.onGet(
           '/me',
@@ -97,7 +98,8 @@ void main() {
     });
 
     test('status desconhecido/legado → /paywall (fail-closed)', () async {
-      final adapter = DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       final api = _client(adapter);
       // status extinto (SPEC §3.1) — composto p/ o gate de grep AC-1
       const legacyStatus = 'tri' 'al';
@@ -112,7 +114,8 @@ void main() {
 
     test('pilot com onboarding completo → /agenda (nunca vê paywall, RF-F5)',
         () async {
-      final adapter = DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       final client = _client(adapter);
       adapter.onGet(
           '/me',
@@ -124,7 +127,8 @@ void main() {
     });
 
     test('pilot sem onboarding → /onboarding', () async {
-      final adapter = DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       final client = _client(adapter);
       adapter.onGet(
           '/me',
@@ -136,7 +140,8 @@ void main() {
     });
 
     test('canceled → /agenda (leitura + banner, RF-F8)', () async {
-      final adapter = DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       final client = _client(adapter);
       adapter.onGet(
           '/me',
@@ -148,7 +153,8 @@ void main() {
     });
 
     test('rede fora → fallback na flag local (como hoje)', () async {
-      final adapter = DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       final client = _client(adapter);
       // nenhuma rota mockada → DioException (connection error)
       final route = await resolveEntryRoute(client);
@@ -200,8 +206,7 @@ void main() {
       expect(find.text('Preço promocional de lançamento — por tempo limitado'),
           findsOneWidget); // CP-1
       expect(
-          find.textContaining(
-              'Cancele quando quiser'), // CP-5
+          find.textContaining('Cancele quando quiser'), // CP-5
           findsOneWidget);
       expect(find.text('Assinar agora'), findsOneWidget); // CP-7
       // proibições de copy (§5): nada de gratuidade/contagem
