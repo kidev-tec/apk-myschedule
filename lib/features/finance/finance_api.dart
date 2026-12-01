@@ -5,6 +5,7 @@ import '../../core/api/api_client.dart';
 import 'cash_models.dart';
 import 'cashflow_models.dart';
 import 'expense_models.dart';
+import 'online_models.dart';
 import 'payment_models.dart';
 import 'report_models.dart';
 
@@ -162,6 +163,54 @@ class FinanceApi {
   Future<Receipt> receipt(String paymentId) async {
     final r = await _dio.get('/finance/transactions/$paymentId/receipt');
     return Receipt.fromJson(r.data as Map<String, dynamic>);
+  }
+
+  // ---- Recebimento online (F5, Asaas) ----
+
+  Future<OnlineAccount> onlineAccount() async {
+    final r = await _dio.get('/finance/online/account');
+    return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
+  }
+
+  Future<OnlineAccount> activateOnline(OnlineActivation a) async {
+    final r = await _dio.post('/finance/online/account', data: a.toJson());
+    return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
+  }
+
+  /// Conecta a conta Asaas que o profissional já tem (chave "Agenva").
+  Future<OnlineAccount> connectOnline(String apiKey) async {
+    final r = await _dio
+        .post('/finance/online/connect', data: {'api_key': apiKey.trim()});
+    return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
+  }
+
+  /// Desconecta a conta própria (o Agenva apaga a chave guardada).
+  Future<OnlineAccount> disconnectOnline() async {
+    final r = await _dio.delete('/finance/online/account');
+    return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
+  }
+
+  Future<List<Charge>> charges(String appointmentId) async {
+    final r = await _dio.get('/finance/charges',
+        queryParameters: {'appointment_id': appointmentId});
+    return [
+      for (final c in ((r.data as Map<String, dynamic>)['charges'] as List))
+        Charge.fromJson(c as Map<String, dynamic>),
+    ];
+  }
+
+  /// [amountCents] null = saldo a cobrar.
+  Future<Charge> createCharge(String appointmentId, {int? amountCents}) async {
+    final r = await _dio.post('/finance/charges', data: {
+      'appointment_id': appointmentId,
+      if (amountCents != null) 'amount_cents': amountCents,
+    });
+    return Charge.fromJson(
+        (r.data as Map<String, dynamic>)['charge'] as Map<String, dynamic>);
+  }
+
+  Future<void> cancelCharge(String chargeId) async {
+    await _dio.delete('/finance/charges/$chargeId');
   }
 
   /// Valor do atendimento (desconto/acréscimo).
