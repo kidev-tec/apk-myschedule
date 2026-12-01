@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:minha_agenda/core/cep/cep_service.dart';
 import 'package:minha_agenda/features/finance/finance_api.dart';
 import 'package:minha_agenda/features/finance/online_account_page.dart';
 import 'package:minha_agenda/features/finance/online_charge_sheet.dart';
@@ -22,7 +23,16 @@ class _Adapter implements HttpClientAdapter {
       RequestOptions o, Stream<Uint8List>? s, Future<void>? c) async {
     calls.add(o);
     final body = switch (o.path) {
+      '/finance/online/account' when o.method == 'DELETE' => {
+          'available': true,
+          'status': 'none'
+        },
       '/finance/online/account' => {'available': true, 'status': 'pending'},
+      '/finance/online/connect' => {
+          'available': true,
+          'status': 'approved',
+          'mode': 'connected'
+        },
       '/finance/charges' when o.method == 'GET' => {
           'charges': [_chargeJson('c1')]
         },
@@ -70,6 +80,26 @@ class FakeOnlineApi extends FinanceApi {
     if (failWith != null) throw failWith!;
     activations.add(a);
     account = const OnlineAccount(available: true, status: 'pending');
+    return account;
+  }
+
+  final connected = <String>[];
+  int disconnects = 0;
+
+  @override
+  Future<OnlineAccount> connectOnline(String apiKey) async {
+    if (failWith != null) throw failWith!;
+    connected.add(apiKey);
+    account = const OnlineAccount(
+        available: true, status: 'approved', mode: 'connected');
+    return account;
+  }
+
+  @override
+  Future<OnlineAccount> disconnectOnline() async {
+    if (failWith != null) throw failWith!;
+    disconnects++;
+    account = const OnlineAccount(available: true, status: 'none');
     return account;
   }
 
@@ -127,6 +157,25 @@ final _formScroll = find
         of: find.byKey(const Key('online-form')),
         matching: find.byType(Scrollable))
     .first;
+
+/// CEP falso: 17010000 existe; 99999999 não existe; o resto falha (rede).
+final _cep = CepService(lookupOverride: (cep) async {
+  if (cep == '17010000') {
+    return const CepAddress(
+        street: 'Rua do CEP',
+        district: 'Bairro do CEP',
+        city: 'Bauru',
+        state: 'SP');
+  }
+  if (cep == '99999999') return null;
+  throw const CepException('Não foi possível buscar o CEP agora.');
+});
+
+/// Estado "none": escolhe "Criar minha conta Asaas".
+Future<void> _openCreate(WidgetTester t) async {
+  await t.tap(find.byKey(const Key('online-choose-create')));
+  await t.pumpAndSettle();
+}
 
 void main() {
   setUpAll(() => initializeDateFormatting('pt_BR', null));
@@ -192,6 +241,11 @@ void main() {
       expect((await api.createCharge('a1')).id, 'c2');
       await api.createCharge('a1', amountCents: 3000);
       await api.cancelCharge('c1');
+      await api.connectOnline('  chave  ');
+      await api.disconnectOnline();
+      expect(adapter.calls[6].data, {'api_key': 'chave'});
+      expect('${adapter.calls[7].method} ${adapter.calls[7].path}',
+          'DELETE /finance/online/account');
       final c0 = adapter.calls;
       expect(c0[1].data, containsPair('company_type', 'MEI'));
       expect(c0[1].data, containsPair('complement', 'sala 2'));
@@ -236,8 +290,9 @@ void main() {
 
     testWidgets('CPF: valida, envia e passa para em análise', (t) async {
       final api = FakeOnlineApi();
-      await t.pumpWidget(_app(api, const OnlineAccountPage()));
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
       await t.pumpAndSettle();
+      await _openCreate(t);
       final submit = find.byKey(const Key('online-submit'));
       await t.scrollUntilVisible(submit, 200, scrollable: _formScroll);
       await t.tap(submit);
@@ -284,11 +339,90 @@ void main() {
       expect(find.byKey(const Key('online-pending')), findsOneWidget);
     });
 
+    testWidgets('máscaras: CPF, data, celular e CEP (que preenche o endereço)',
+        (t) async {
+      await t.pumpWidget(
+          _app(FakeOnlineApi(), OnlineAccountPage(cepService: _cep)));
+      await t.pumpAndSettle();
+      await _openCreate(t);
+      String text(String key) =>
+          t.widget<TextFormField>(find.byKey(Key(key))).controller!.text;
+      await t.enterText(find.byKey(const Key('online-doc')), '52998224725');
+      await t.enterText(find.byKey(const Key('online-birth')), '10051990');
+      await t.enterText(find.byKey(const Key('online-phone')), '11987654321');
+      expect(text('online-doc'), '529.982.247-25');
+      expect(text('online-birth'), '10/05/1990');
+      expect(text('online-phone'), '(11) 98765-4321');
+
+      await t.enterText(find.byKey(const Key('online-cep')), '17010000');
+      await t.pumpAndSettle();
+      expect(text('online-cep'), '17010-000');
+      expect(text('online-street'), 'Rua do CEP');
+      expect(text('online-district'), 'Bairro do CEP');
+
+      // CEP inexistente e falha de rede: avisam, sem apagar o que existe
+      await t.enterText(find.byKey(const Key('online-cep')), '99999999');
+      await t.pumpAndSettle();
+      expect(find.text('CEP não encontrado. Preencha o endereço.'),
+          findsOneWidget);
+      await t.enterText(find.byKey(const Key('online-cep')), '01001000');
+      await t.pumpAndSettle();
+      expect(find.text('Não foi possível buscar o CEP agora.'), findsOneWidget);
+      expect(text('online-street'), 'Rua do CEP');
+
+      // CPF com dígito errado não passa
+      await t.enterText(find.byKey(const Key('online-doc')), '52998224700');
+      final submit = find.byKey(const Key('online-submit'));
+      await t.scrollUntilVisible(submit, 200, scrollable: _formScroll);
+      await t.tap(submit);
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.byKey(const Key('online-doc')), -400,
+          scrollable: _formScroll);
+      expect(find.text('CPF ou CNPJ inválido'), findsOneWidget);
+    });
+
+    testWidgets('e-mail da conta Asaas: opcional, validado e enviado',
+        (t) async {
+      final api = FakeOnlineApi();
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
+      await t.pumpAndSettle();
+      await _openCreate(t);
+      for (final (k, v) in [
+        ('online-doc', '52998224725'),
+        ('online-birth', '10051990'),
+        ('online-phone', '11987654321'),
+        ('online-email', 'nao-e-email'),
+        ('online-income', '100000'),
+        ('online-cep', '17010000'),
+        ('online-number', '5'),
+      ]) {
+        final f = find.byKey(Key(k));
+        await t.scrollUntilVisible(f, 100, scrollable: _formScroll);
+        await t.enterText(f, v);
+        await t.pumpAndSettle();
+      }
+      final submit = find.byKey(const Key('online-submit'));
+      await t.scrollUntilVisible(submit, 200, scrollable: _formScroll);
+      await t.tap(submit);
+      await t.pumpAndSettle();
+      expect(api.activations, isEmpty);
+      final email = find.byKey(const Key('online-email'));
+      await t.scrollUntilVisible(email, -200, scrollable: _formScroll);
+      expect(find.text('E-mail inválido'), findsOneWidget);
+      await t.enterText(email, ' studio.ana@exemplo.com ');
+      await t.scrollUntilVisible(submit, 200, scrollable: _formScroll);
+      await t.tap(submit);
+      await t.pumpAndSettle();
+      expect(
+          api.activations.single.toJson()['email'], 'studio.ana@exemplo.com');
+    });
+
     testWidgets('CNPJ pede o tipo de empresa; erro do Asaas aparece',
         (t) async {
       final api = FakeOnlineApi()..failWith = _apiError('CNPJ já cadastrado');
-      await t.pumpWidget(_app(api, const OnlineAccountPage()));
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
       await t.pumpAndSettle();
+      await _openCreate(t);
       await t.enterText(find.byKey(const Key('online-doc')), '11222333000181');
       await t.pump();
       expect(find.byKey(const Key('online-birth')), findsNothing);
@@ -318,12 +452,117 @@ void main() {
 
     testWidgets('erro ao carregar e tentar de novo', (t) async {
       final api = _FailingAccountApi();
-      await t.pumpWidget(_app(api, const OnlineAccountPage()));
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
       await t.pumpAndSettle();
       expect(find.text('Tentar de novo'), findsOneWidget);
       await t.tap(find.text('Tentar de novo'));
       await t.pumpAndSettle();
       expect(api.calls, 2);
+    });
+  });
+
+  group('RF-F13 — conectar conta Asaas existente', () {
+    testWidgets('escolha, passo a passo da chave "Agenva" e conectar',
+        (t) async {
+      final api = FakeOnlineApi();
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('online-choose')), findsOneWidget);
+      // ida e volta pelo "criar"
+      await _openCreate(t);
+      await t.tap(find.byKey(const Key('online-back')));
+      await t.pumpAndSettle();
+
+      await t.tap(find.byKey(const Key('online-choose-connect')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('com o nome "Agenva"'), findsOneWidget);
+      expect(
+          find.textContaining('Integrações → Chaves de API'), findsOneWidget);
+      final submit = find.byKey(const Key('online-connect-submit'));
+      expect(t.widget<FilledButton>(submit).onPressed, isNull);
+
+      final field = find.byKey(const Key('online-api-key'));
+      await t.enterText(field, r'$aact_chave_agenva');
+      await t.pump();
+      expect(t.widget<TextField>(field).obscureText, isTrue);
+      await t.tap(find.byTooltip('Mostrar'));
+      await t.pump();
+      expect(t.widget<TextField>(field).obscureText, isFalse);
+
+      await t.tap(submit);
+      await t.pumpAndSettle();
+      expect(api.connected, [r'$aact_chave_agenva']);
+      expect(find.text('Sua conta Asaas está conectada'), findsOneWidget);
+      expect(find.byKey(const Key('online-disconnect')), findsOneWidget);
+    });
+
+    testWidgets('erro ao conectar aparece; voltar volta à escolha', (t) async {
+      final api = FakeOnlineApi()
+        ..failWith = _apiError(
+            'Chave de API inválida. Confira se copiou a chave inteira.');
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('online-choose-connect')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('online-api-key')), 'x');
+      await t.pump();
+      await t.tap(find.byKey(const Key('online-connect-submit')));
+      await t.pumpAndSettle();
+      expect(
+          find.text(
+              'Chave de API inválida. Confira se copiou a chave inteira.'),
+          findsOneWidget);
+      await t.tap(find.text('Voltar'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('online-choose')), findsOneWidget);
+    });
+
+    testWidgets('desconectar pede confirmação e explica como revogar a chave',
+        (t) async {
+      final api = FakeOnlineApi()
+        ..account = const OnlineAccount(
+            available: true, status: 'approved', mode: 'connected');
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('online-disconnect')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('apague também a chave "Agenva"'),
+          findsOneWidget);
+      await t.tap(find.text('Voltar'));
+      await t.pumpAndSettle();
+      expect(api.disconnects, 0);
+
+      await t.tap(find.byKey(const Key('online-disconnect')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('online-disconnect-confirm')));
+      await t.pumpAndSettle();
+      expect(api.disconnects, 1);
+      expect(find.text('Conta Asaas desconectada'), findsOneWidget);
+      expect(find.byKey(const Key('online-choose')), findsOneWidget);
+
+      // erro ao desconectar vira aviso
+      api
+        ..account = const OnlineAccount(
+            available: true, status: 'approved', mode: 'connected')
+        ..failWith = _apiError('Nenhuma conta Asaas conectada');
+      await t.pumpWidget(
+          _app(api, OnlineAccountPage(key: const Key('z'), cepService: _cep)));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('online-disconnect')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('online-disconnect-confirm')));
+      await t.pumpAndSettle();
+      expect(find.text('Nenhuma conta Asaas conectada'), findsOneWidget);
+    });
+
+    testWidgets('conta criada pelo Agenva não mostra Desconectar', (t) async {
+      final api = FakeOnlineApi()
+        ..account = const OnlineAccount(
+            available: true, status: 'approved', mode: 'subaccount');
+      await t.pumpWidget(_app(api, OnlineAccountPage(cepService: _cep)));
+      await t.pumpAndSettle();
+      expect(find.text('Recebimento online ativo'), findsOneWidget);
+      expect(find.byKey(const Key('online-disconnect')), findsNothing);
     });
   });
 

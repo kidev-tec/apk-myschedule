@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_error.dart';
+import '../../core/cep/cep_service.dart';
+import '../../core/utils/cpf.dart';
+import '../../core/utils/input_masks.dart';
+import '../../core/utils/phone_br.dart';
 import '../../core/widgets/home_action.dart';
 import '../../theme/app_theme.dart';
 import 'finance_api.dart';
@@ -12,7 +16,9 @@ import 'online_models.dart';
 /// Recebimento online (F5-11, RF-F13): ativa a subconta Asaas do negócio e
 /// mostra a situação (em análise, aprovada, recusada).
 class OnlineAccountPage extends ConsumerStatefulWidget {
-  const OnlineAccountPage({super.key});
+  /// Busca de CEP (injetável nos testes).
+  final CepService? cepService;
+  const OnlineAccountPage({super.key, this.cepService});
 
   @override
   ConsumerState<OnlineAccountPage> createState() => _OnlineAccountPageState();
@@ -22,6 +28,48 @@ class _OnlineAccountPageState extends ConsumerState<OnlineAccountPage> {
   late Future<OnlineAccount> _future = _load();
 
   Future<OnlineAccount> _load() => ref.read(financeApiProvider).onlineAccount();
+
+  Future<void> _disconnect() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Desconectar sua conta Asaas?'),
+        content: const Text(
+          'O Agenva apaga a chave guardada e para de gerar links de cobrança. '
+          'Cobranças já enviadas continuam valendo no Asaas.\n\n'
+          'Para revogar de vez, apague também a chave "Agenva" no Asaas, em '
+          'Integrações → Chaves de API.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Voltar')),
+          FilledButton(
+            key: const Key('online-disconnect-confirm'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Desconectar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(financeApiProvider).disconnectOnline();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+            const SnackBar(content: Text('Conta Asaas desconectada')));
+      _reload();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(humanError(e))));
+      }
+    }
+  }
 
   void _reload() {
     setState(() {
@@ -80,14 +128,24 @@ class _OnlineAccountPageState extends ConsumerState<OnlineAccountPage> {
                   label: const Text('Verificar de novo'),
                 ),
               ),
-            'approved' => const _Message(
-                key: Key('online-approved'),
+            'approved' => _Message(
+                key: const Key('online-approved'),
                 icon: Icons.check_circle,
                 color: AppColors.success,
-                title: 'Recebimento online ativo',
+                title: a.isConnected
+                    ? 'Sua conta Asaas está conectada'
+                    : 'Recebimento online ativo',
                 text: 'Abra um agendamento e toque em "Cobrar pelo link". O '
                     'cliente paga por Pix, cartão ou boleto, o dinheiro cai na '
                     'sua conta Asaas e o pagamento entra sozinho no Agenva.',
+                action: a.isConnected
+                    ? OutlinedButton.icon(
+                        key: const Key('online-disconnect'),
+                        onPressed: _disconnect,
+                        icon: const Icon(Icons.link_off),
+                        label: const Text('Desconectar conta Asaas'),
+                      )
+                    : null,
               ),
             'rejected' => const _Message(
                 key: Key('online-rejected'),
@@ -97,9 +155,10 @@ class _OnlineAccountPageState extends ConsumerState<OnlineAccountPage> {
                 text: 'O Asaas não aprovou o cadastro. Veja o e-mail que eles '
                     'enviaram com o motivo ou fale com o suporte do Agenva.',
               ),
-            _ => _ActivateForm(
+            _ => _Start(
                 onDone: _reload,
                 api: ref.read(financeApiProvider),
+                cep: widget.cepService ?? CepService(),
               ),
           };
         },
@@ -138,11 +197,228 @@ class _Message extends StatelessWidget {
   }
 }
 
+/// Primeiro passo: criar uma conta Asaas nova ou conectar a que já existe.
+class _Start extends StatefulWidget {
+  final FinanceApi api;
+  final VoidCallback onDone;
+  final CepService cep;
+  const _Start({required this.api, required this.onDone, required this.cep});
+
+  @override
+  State<_Start> createState() => _StartState();
+}
+
+enum _Path { choose, create, connect }
+
+class _StartState extends State<_Start> {
+  _Path _path = _Path.choose;
+
+  void _go(_Path p) => setState(() => _path = p);
+
+  @override
+  Widget build(BuildContext context) {
+    switch (_path) {
+      case _Path.create:
+        return _ActivateForm(
+            api: widget.api,
+            onDone: widget.onDone,
+            cep: widget.cep,
+            onBack: () => _go(_Path.choose));
+      case _Path.connect:
+        return _ConnectForm(
+            api: widget.api,
+            onDone: widget.onDone,
+            onBack: () => _go(_Path.choose));
+      case _Path.choose:
+        final theme = Theme.of(context);
+        return ListView(
+          key: const Key('online-choose'),
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('Receba por Pix, cartão ou boleto',
+                style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            const Text(
+              'O cliente paga pelo link e o pagamento entra sozinho no Agenva. '
+              'O dinheiro cai numa conta Asaas em seu nome.',
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: ListTile(
+                key: const Key('online-choose-create'),
+                leading: const Icon(Icons.person_add_alt),
+                title: const Text('Criar minha conta Asaas'),
+                subtitle: const Text(
+                    'Ainda não tenho conta. O Agenva abre uma para mim.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _go(_Path.create),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                key: const Key('online-choose-connect'),
+                leading: const Icon(Icons.link),
+                title: const Text('Já tenho conta no Asaas'),
+                subtitle: const Text(
+                    'Conectar a conta que eu já uso, com uma chave de API.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _go(_Path.connect),
+              ),
+            ),
+          ],
+        );
+    }
+  }
+}
+
+/// Conectar a conta Asaas que o profissional já tem: passo a passo para
+/// gerar a chave de API com o nome "Agenva" (identificável e revogável).
+class _ConnectForm extends StatefulWidget {
+  final FinanceApi api;
+  final VoidCallback onDone;
+  final VoidCallback onBack;
+  const _ConnectForm(
+      {required this.api, required this.onDone, required this.onBack});
+
+  @override
+  State<_ConnectForm> createState() => _ConnectFormState();
+}
+
+class _ConnectFormState extends State<_ConnectForm> {
+  final _key = TextEditingController();
+  bool _hidden = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _key.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.api.connectOnline(_key.text);
+      if (mounted) widget.onDone();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = humanError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget step(String n, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(radius: 12, child: Text(n)),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text)),
+          ]),
+        );
+    return ListView(
+      key: const Key('online-connect'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+              onPressed: widget.onBack,
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Voltar')),
+        ),
+        Text('Conectar minha conta Asaas', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 12),
+        step(
+            '1',
+            'Entre na sua conta em asaas.com pelo computador (a chave não '
+                'é gerada pelo app do Asaas).'),
+        step('2', 'Vá em Integrações → Chaves de API.'),
+        step(
+            '3',
+            'Gere uma nova chave com o nome "Agenva". Assim você sabe que '
+                'ela é do Agenva e pode apagá-la quando quiser.'),
+        step(
+            '4', 'Copie a chave (o Asaas mostra uma única vez) e cole abaixo.'),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('online-api-key'),
+          controller: _key,
+          obscureText: _hidden,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: 'Chave de API "Agenva"',
+            suffixIcon: IconButton(
+              tooltip: _hidden ? 'Mostrar' : 'Esconder',
+              icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
+              onPressed: () => setState(() => _hidden = !_hidden),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.softOf(context),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Text(
+            'Essa chave dá acesso à sua conta Asaas. O Agenva guarda a chave '
+            'cifrada, nunca mostra de volta e usa só para criar cobranças e '
+            'acompanhar os pagamentos. Você pode desconectar aqui no app ou '
+            'apagar a chave "Agenva" no Asaas a qualquer momento.',
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(_error!,
+                key: const Key('online-connect-error'),
+                style: const TextStyle(color: AppColors.error)),
+          ),
+        const SizedBox(height: 16),
+        FilledButton(
+          key: const Key('online-connect-submit'),
+          onPressed: _saving || _key.text.trim().isEmpty ? null : _connect,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Conectar conta'),
+        ),
+      ],
+    );
+  }
+}
+
 /// Formulário de ativação (dados exigidos pelo Asaas para abrir a subconta).
 class _ActivateForm extends StatefulWidget {
   final FinanceApi api;
   final VoidCallback onDone;
-  const _ActivateForm({required this.api, required this.onDone});
+  final CepService cep;
+  final VoidCallback onBack;
+  const _ActivateForm(
+      {required this.api,
+      required this.onDone,
+      required this.cep,
+      required this.onBack});
 
   @override
   State<_ActivateForm> createState() => _ActivateFormState();
@@ -159,9 +435,13 @@ class _ActivateFormState extends State<_ActivateForm> {
   final _number = TextEditingController();
   final _complement = TextEditingController();
   final _district = TextEditingController();
+  final _email = TextEditingController();
   String _companyType = 'MEI';
   bool _saving = false;
   String? _error;
+  String _lastCep = '';
+  bool _searchingCep = false;
+  String? _cepMessage;
 
   static const _companyTypes = {
     'MEI': 'MEI',
@@ -174,6 +454,35 @@ class _ActivateFormState extends State<_ActivateForm> {
   void initState() {
     super.initState();
     _doc.addListener(() => setState(() {}));
+    _cep.addListener(_lookupCep);
+  }
+
+  /// CEP completo → preenche rua e bairro (ViaCEP), sem apagar o que o
+  /// usuário já digitou.
+  Future<void> _lookupCep() async {
+    final zip = onlyDigits(_cep.text);
+    if (zip.length != 8 || zip == _lastCep) return;
+    _lastCep = zip;
+    setState(() {
+      _searchingCep = true;
+      _cepMessage = null;
+    });
+    try {
+      final r = await widget.cep.lookup(zip);
+      if (!mounted) return;
+      setState(() {
+        if (r == null) {
+          _cepMessage = 'CEP não encontrado. Preencha o endereço.';
+        } else {
+          if (_street.text.trim().isEmpty) _street.text = r.street;
+          if (_district.text.trim().isEmpty) _district.text = r.district;
+        }
+      });
+    } on CepException catch (e) {
+      if (mounted) setState(() => _cepMessage = e.message);
+    } finally {
+      if (mounted) setState(() => _searchingCep = false);
+    }
   }
 
   @override
@@ -187,7 +496,8 @@ class _ActivateFormState extends State<_ActivateForm> {
       _street,
       _number,
       _complement,
-      _district
+      _district,
+      _email
     ]) {
       c.dispose();
     }
@@ -227,6 +537,7 @@ class _ActivateFormState extends State<_ActivateForm> {
         addressNumber: _number.text.trim(),
         complement: _complement.text,
         province: _district.text.trim(),
+        email: _email.text,
       ));
       if (mounted) widget.onDone();
     } catch (e) {
@@ -244,7 +555,6 @@ class _ActivateFormState extends State<_ActivateForm> {
     final theme = Theme.of(context);
     InputDecoration dec(String label, {String? hint}) =>
         InputDecoration(labelText: label, hintText: hint);
-    final digitsOnly = [FilteringTextInputFormatter.allow(RegExp(r'[\d./-]'))];
     // SingleChildScrollView (não ListView): campos fora da tela continuam
     // construídos e são validados pelo Form
     return Form(
@@ -255,8 +565,15 @@ class _ActivateFormState extends State<_ActivateForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Receba por Pix, cartão ou boleto',
-                style: theme.textTheme.titleMedium),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                  key: const Key('online-back'),
+                  onPressed: widget.onBack,
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Voltar')),
+            ),
+            Text('Criar minha conta Asaas', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             const Text(
               'Vamos abrir uma conta Asaas em seu nome. O dinheiro das cobranças '
@@ -268,11 +585,12 @@ class _ActivateFormState extends State<_ActivateForm> {
               key: const Key('online-doc'),
               controller: _doc,
               keyboardType: TextInputType.number,
-              inputFormatters: digitsOnly,
+              inputFormatters: [DigitsMaskFormatter(14, maskCpfCnpj)],
               decoration: dec('CPF ou CNPJ'),
               validator: (v) {
-                final n = _digits(v ?? '').length;
-                return n == 11 || n == 14 ? null : 'CPF ou CNPJ inválido';
+                final d = _digits(v ?? '');
+                final ok = d.length == 11 ? isValidCpf(d) : isValidCnpj(d);
+                return ok ? null : 'CPF ou CNPJ inválido';
               },
             ),
             if (_isCnpj)
@@ -290,7 +608,8 @@ class _ActivateFormState extends State<_ActivateForm> {
               TextFormField(
                 key: const Key('online-birth'),
                 controller: _birth,
-                keyboardType: TextInputType.datetime,
+                keyboardType: TextInputType.number,
+                inputFormatters: [DigitsMaskFormatter(8, maskDate)],
                 decoration: dec('Data de nascimento', hint: 'dd/mm/aaaa'),
                 validator: (v) =>
                     _isoDate(v ?? '') == null ? 'Data inválida' : null,
@@ -299,10 +618,31 @@ class _ActivateFormState extends State<_ActivateForm> {
               key: const Key('online-phone'),
               controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: dec('Celular com DDD'),
+              inputFormatters: [PhoneBrInputFormatter()],
+              decoration: dec('Celular com DDD', hint: '(11) 98765-4321'),
               validator: (v) {
                 final n = _digits(v ?? '').length;
                 return n == 10 || n == 11 ? null : 'Celular inválido';
+              },
+            ),
+            TextFormField(
+              key: const Key('online-email'),
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'E-mail da conta Asaas (opcional)',
+                helperText:
+                    'Em branco, usamos o e-mail do seu login. Se ele já '
+                    'tiver conta no Asaas, informe outro.',
+                helperMaxLines: 2,
+              ),
+              validator: (v) {
+                final t = (v ?? '').trim();
+                if (t.isEmpty) return null;
+                return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t)
+                    ? null
+                    : 'E-mail inválido';
               },
             ),
             TextFormField(
@@ -321,7 +661,20 @@ class _ActivateFormState extends State<_ActivateForm> {
               key: const Key('online-cep'),
               controller: _cep,
               keyboardType: TextInputType.number,
-              decoration: dec('CEP'),
+              inputFormatters: [DigitsMaskFormatter(8, maskCep)],
+              decoration: InputDecoration(
+                labelText: 'CEP',
+                helperText: _cepMessage,
+                suffixIcon: _searchingCep
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : null,
+              ),
               validator: (v) =>
                   _digits(v ?? '').length == 8 ? null : 'CEP inválido',
             ),

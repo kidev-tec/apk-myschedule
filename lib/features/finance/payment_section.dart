@@ -74,7 +74,6 @@ class _PaymentSectionState extends State<PaymentSection> {
   }
 
   Future<void> _chargeLink(AppointmentFinance f) async {
-    var changed = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -83,10 +82,11 @@ class _PaymentSectionState extends State<PaymentSection> {
         appointmentId: widget.appointmentId,
         balanceCents: f.balanceCents,
         api: widget.api,
-        onChanged: () => changed = true,
       ),
     );
-    if (changed && mounted) _reload();
+    // sempre recarrega: abrir a lista sincroniza com o Asaas e pode ter
+    // lançado um pagamento feito pelo link
+    if (mounted) _reload();
   }
 
   Future<void> _editPrice(AppointmentFinance f) async {

@@ -13,7 +13,7 @@ class TermsPage extends StatelessWidget {
   static const _terms = '''
 **Termos de Uso — AGENVA**
 
-*Última atualização: 09/09/2026*
+*Última atualização: 01/12/2026*
 
 ## 1. O que é o app
 
@@ -60,12 +60,48 @@ uma assinatura ativa para continuar criando e editando agendamentos.
 Você pode cancelar quando quiser — os dados permanecem legíveis
 (somente leitura).
 
-## 8. Alterações destes termos
+## 8. Recebimento online (Asaas)
+
+O recebimento online é **opcional**. Com ele, você gera links de cobrança
+(Pix, cartão ou boleto) e o pagamento entra sozinho no AGENVA. O
+processamento é feito pelo **Asaas** (Asaas Gestão Financeira S.A.), e o
+dinheiro cai **direto na sua conta Asaas** — o AGENVA **não recebe, não
+guarda e não movimenta** os valores pagos pelos seus clientes.
+
+Há duas formas de ativar:
+
+- **Criar sua conta Asaas pelo AGENVA:** enviamos ao Asaas os dados que
+  você informar (CPF/CNPJ, data de nascimento ou tipo de empresa,
+  celular, e-mail, faturamento mensal e endereço) para abrir uma conta em
+  seu nome. O Asaas analisa o cadastro e pode pedir documentos.
+- **Conectar a conta Asaas que você já tem:** você gera no Asaas
+  (Integrações → Chaves de API) uma **chave de API com o nome "Agenva"** e
+  cola no app. O nome "Agenva" serve para você identificar que essa chave
+  é usada pelo AGENVA.
+
+Sobre a chave de API:
+
+- Ela dá acesso à sua conta Asaas. O AGENVA a guarda **criptografada**,
+  nunca a exibe de volta e a usa **somente** para criar e cancelar
+  cobranças, acompanhar os pagamentos e manter o aviso de pagamentos
+  (webhook) do AGENVA na sua conta.
+- Você pode **desconectar** a qualquer momento em Finanças → Recebimento
+  online. Ao desconectar, o AGENVA apaga a chave e remove o aviso de
+  pagamentos da sua conta.
+- Para revogar de vez, **apague a chave "Agenva"** no Asaas
+  (Integrações → Chaves de API). Depois disso o AGENVA não consegue mais
+  acessar sua conta, mesmo que a chave ainda esteja salva.
+- Cobranças já enviadas continuam valendo no Asaas depois de desconectar.
+
+As taxas das cobranças são as do seu contrato com o Asaas. O uso da conta
+Asaas segue os termos do próprio Asaas.
+
+## 9. Alterações destes termos
 
 Podemos atualizar estes termos. Mudanças relevantes serão comunicadas
 no app. O uso contínuo após a mudança implica aceite.
 
-## 9. Contato
+## 10. Contato
 
 Dúvidas sobre estes termos: fale com o suporte pelo WhatsApp (55) 98
 9209-3812.
@@ -74,7 +110,7 @@ Dúvidas sobre estes termos: fale com o suporte pelo WhatsApp (55) 98
   static const _privacy = '''
 **Política de Privacidade — AGENVA**
 
-*Última atualização: 09/09/2026*
+*Última atualização: 01/12/2026*
 
 Esta política explica quais dados o AGENVA coleta, por que, e
 quais são os seus direitos pela **LGPD (Lei 13.709/2018)**.
@@ -93,6 +129,15 @@ quais são os seus direitos pela **LGPD (Lei 13.709/2018)**.
 **Sobre os agendamentos:**
 - Serviço, data, hora, status e origem (app ou link público)
 
+**Recebimento online (opcional):**
+- Para criar sua conta Asaas: CPF/CNPJ, data de nascimento ou tipo de
+  empresa, celular, e-mail, faturamento mensal e endereço — enviados
+  **apenas ao Asaas**; o AGENVA não guarda o faturamento informado;
+- Para conectar sua conta Asaas: a chave de API "Agenva", guardada
+  **criptografada**;
+- Das cobranças por link: valor, vencimento, situação e o CPF do seu
+  cliente (exigido pelo Asaas para emitir a cobrança).
+
 ## 2. Por que coletamos (bases legais)
 
 - **Execução de contrato**: os dados são necessários para o
@@ -106,6 +151,9 @@ Não usamos seus dados nem os dados dos seus clientes para publicidade.
 Seus dados **não são vendidos nem compartilhados** com terceiros, exceto:
 - Firebase/Google Cloud (infraestrutura: autenticação e banco de dados,
   protegidos por contrato de processamento de dados do Google);
+- **Asaas**, somente se você ativar o recebimento online: dados do seu
+  cadastro no Asaas e, nas cobranças, nome e CPF do seu cliente, valor e
+  vencimento — o necessário para emitir e acompanhar a cobrança;
 - quando exigido por lei ou ordem judicial.
 
 ## 4. Onde os dados ficam

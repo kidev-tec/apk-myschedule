@@ -5,13 +5,20 @@ library;
 class OnlineAccount {
   final bool available;
   final String status;
-  const OnlineAccount({required this.available, required this.status});
+
+  /// 'subaccount' (criada pelo Agenva) | 'connected' (conta própria) | null
+  final String? mode;
+  const OnlineAccount(
+      {required this.available, required this.status, this.mode});
+
+  bool get isConnected => mode == 'connected';
 
   bool get isApproved => available && status == 'approved';
 
   factory OnlineAccount.fromJson(Map<String, dynamic> j) => OnlineAccount(
         available: (j['available'] ?? false) as bool,
         status: (j['status'] ?? 'none') as String,
+        mode: j['mode'] as String?,
       );
 }
 
@@ -65,6 +72,9 @@ class OnlineActivation {
   final String? complement;
   final String province;
 
+  /// E-mail da conta Asaas (null = e-mail do login).
+  final String? email;
+
   const OnlineActivation({
     required this.cpfCnpj,
     required this.mobilePhone,
@@ -76,6 +86,7 @@ class OnlineActivation {
     this.birthDate,
     this.companyType,
     this.complement,
+    this.email,
   });
 
   Map<String, dynamic> toJson() => {
@@ -90,5 +101,6 @@ class OnlineActivation {
         if (complement != null && complement!.trim().isNotEmpty)
           'complement': complement!.trim(),
         'province': province,
+        if (email != null && email!.trim().isNotEmpty) 'email': email!.trim(),
       };
 }

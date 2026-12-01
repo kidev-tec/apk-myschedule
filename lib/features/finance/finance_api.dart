@@ -177,6 +177,19 @@ class FinanceApi {
     return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
   }
 
+  /// Conecta a conta Asaas que o profissional já tem (chave "Agenva").
+  Future<OnlineAccount> connectOnline(String apiKey) async {
+    final r = await _dio
+        .post('/finance/online/connect', data: {'api_key': apiKey.trim()});
+    return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
+  }
+
+  /// Desconecta a conta própria (o Agenva apaga a chave guardada).
+  Future<OnlineAccount> disconnectOnline() async {
+    final r = await _dio.delete('/finance/online/account');
+    return OnlineAccount.fromJson(r.data as Map<String, dynamic>);
+  }
+
   Future<List<Charge>> charges(String appointmentId) async {
     final r = await _dio.get('/finance/charges',
         queryParameters: {'appointment_id': appointmentId});
