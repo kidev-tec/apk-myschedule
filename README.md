@@ -33,7 +33,7 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/v1
 flutter run --dart-define=API_BASE_URL=http://192.168.1.X:3000/v1
 
 # produção
-flutter build apk --release --dart-define=API_BASE_URL=https://api-agenva.kidev.tec.br/v1
+flutter build apk --release --dart-define=API_BASE_URL=https://api-agenva.agenva.app.br/v1
 ```
 
 Padrão (sem dart-define): `http://10.0.2.2:3000/v1`.
