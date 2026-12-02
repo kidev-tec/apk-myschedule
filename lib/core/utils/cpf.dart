@@ -33,3 +33,22 @@ String formatCep(String? raw) {
 }
 
 String onlyDigits(String? s) => _digits(s);
+
+/// CNPJ com dígitos verificadores válidos (aceita com ou sem máscara).
+bool isValidCnpj(String raw) {
+  final d = _digits(raw);
+  if (d.length != 14 || RegExp(r'^(\d)\1{13}$').hasMatch(d)) return false;
+  int digit(int len) {
+    final weights = len == 12
+        ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    var sum = 0;
+    for (var i = 0; i < len; i++) {
+      sum += int.parse(d[i]) * weights[i];
+    }
+    final r = sum % 11;
+    return r < 2 ? 0 : 11 - r;
+  }
+
+  return digit(12) == int.parse(d[12]) && digit(13) == int.parse(d[13]);
+}
