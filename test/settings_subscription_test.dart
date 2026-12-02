@@ -1,7 +1,7 @@
-// Fase C (Asaas): card Assinatura no settings — estados + checkout.
-// A página usa ApiClient() direto; os testes mockam o adapter global do Dio
-// via mesma técnica do client_form (injeção não existe aqui, então mockamos
-// o HttpClientAdapter default com DioAdapter e interceptores capturam paths).
+// Fim da gratuidade (SPEC-fim-gratuidade-APK v1.0.0): card Assinatura no
+// settings — estados pós-fim-da-gratuidade (incomplete/pilot) + regressão (active,
+// past_due) + checkout Asaas. A página usa ApiClient() direto; os testes
+// mockam o adapter global do Dio (mesma técnica do client_form).
 
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -118,14 +118,13 @@ void main() {
     adapter = DioAdapter(dio: dio);
     api = ApiClient(adapter: adapter);
 
+    // default: novo usuário pós-fim-da-gratuidade (SPEC §3.1)
     adapter.onGet(
         '/me',
         (s) => s.reply(200, {
               'name': 'Studio Teste',
               'business_type': 'beauty',
-              'subscription_status': 'trial',
-              'trial_ends_at':
-                  DateTime.now().add(const Duration(days: 7)).toIso8601String(),
+              'subscription_status': 'incomplete',
               'email': 'x@t.com',
             }));
   });
@@ -135,11 +134,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('trial: mostra dias restantes e botão Assinar agora',
+  testWidgets(
+      'incomplete: label Assine o AGENVA + preço promocional + botão Assinar agora',
       (tester) async {
     await pumpPage(tester);
-    expect(find.textContaining('dias restantes'), findsOneWidget);
+    expect(find.text('Assine o AGENVA'), findsOneWidget);
     expect(find.text('Assinar agora'), findsOneWidget);
+    // RF-F4: card de assinatura exibe preço + badge promocional
+    expect(find.text('R\$ 29,90/mês'), findsOneWidget);
+    expect(
+        find.textContaining('Preço promocional de lançamento'), findsOneWidget);
+  });
+
+  testWidgets('pilot: acesso liberado, SEM botão de assinar (RF-F5)',
+      (tester) async {
+    adapter.onGet(
+        '/me',
+        (s) => s.reply(200, {
+              'name': 'Studio Teste',
+              'subscription_status': 'pilot',
+              'email': 'x@t.com',
+            }));
+    await pumpPage(tester);
+    expect(find.text('Acesso liberado — grupo piloto'), findsOneWidget);
+    expect(find.text('Assinar agora'), findsNothing);
   });
 
   testWidgets('active: sem botão de assinar', (tester) async {
@@ -148,7 +166,6 @@ void main() {
         (s) => s.reply(200, {
               'name': 'Studio Teste',
               'subscription_status': 'active',
-              'trial_ends_at': null,
               'email': 'x@t.com',
             }));
     await pumpPage(tester);
@@ -156,13 +173,13 @@ void main() {
     expect(find.text('Assinar agora'), findsNothing);
   });
 
-  testWidgets('past_due: copy de pagamento pendente + botão', (tester) async {
+  testWidgets('past_due: copy de pagamento pendente + botão (RF-F8)',
+      (tester) async {
     adapter.onGet(
         '/me',
         (s) => s.reply(200, {
               'name': 'Studio Teste',
               'subscription_status': 'past_due',
-              'trial_ends_at': null,
               'email': 'x@t.com',
             }));
     await pumpPage(tester);
