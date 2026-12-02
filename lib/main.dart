@@ -13,7 +13,8 @@ import 'features/auth/splash_page.dart';
 import 'core/api/api_client.dart';
 import 'core/storage/local_cache.dart';
 import 'core/segment/segment_preset.dart';
-import 'core/storage/onboarding_resolver.dart';
+import 'core/auth/entry_route.dart';
+import 'features/paywall/paywall_page.dart';
 import 'features/onboarding/onboarding_page.dart';
 import 'features/agenda/agenda_page.dart';
 import 'features/agenda/booking_wizard.dart' as booking;
@@ -25,6 +26,13 @@ import 'features/notifications/notifications_page.dart';
 import 'features/services/services_page.dart';
 import 'features/settings/time_offs_page.dart';
 import 'features/settings/waitlist_page.dart';
+import 'features/finance/finance_home_page.dart';
+import 'features/finance/receivables_page.dart';
+import 'features/finance/cash_page.dart';
+import 'features/finance/expenses_page.dart';
+import 'features/finance/reports_page.dart';
+import 'features/finance/cashflow_page.dart';
+import 'features/finance/online_account_page.dart';
 import 'features/settings/edit_business_page.dart';
 import 'features/services/service_form_page.dart';
 import 'features/settings/settings_page.dart';
@@ -60,10 +68,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         location: state.matchedLocation,
       );
       if (target == resolveOnboarding) {
-        // Servidor é a fonte da verdade (feedback Ezequias 22/09);
-        // fallback offline usa a flag local. Ver onboarding_resolver.dart.
-        final done = await resolveOnboardingComplete(ApiClient());
-        return done ? '/agenda' : '/onboarding';
+        // Gate de entrada (SPEC §4): /me decide paywall (incomplete) ou
+        // onboarding/agenda (active/pilot/canceled/past_due).
+        return resolveEntryRoute(ApiClient());
       }
       if (target != null) return target;
 
@@ -112,6 +119,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/onboarding',
         builder: (_, __) => const OnboardingPage(),
+      ),
+      // paywall direto: novo usuário paga antes do onboarding (ADR-1)
+      GoRoute(
+        path: '/paywall',
+        builder: (_, __) => const PaywallPage(),
       ),
       GoRoute(
         path: '/agenda',
@@ -182,6 +194,37 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: ':id/edit',
             builder: (_, state) =>
                 ServiceFormPage(serviceId: state.pathParameters['id']),
+          ),
+        ],
+      ),
+      // módulo de finanças (api .planning/financas)
+      GoRoute(
+        path: '/finance',
+        builder: (_, __) => const FinanceHomePage(),
+        routes: [
+          GoRoute(
+            path: 'receivables',
+            builder: (_, __) => const ReceivablesPage(),
+          ),
+          GoRoute(
+            path: 'cash',
+            builder: (_, __) => const CashPage(),
+          ),
+          GoRoute(
+            path: 'expenses',
+            builder: (_, __) => const ExpensesPage(),
+          ),
+          GoRoute(
+            path: 'reports',
+            builder: (_, __) => const ReportsPage(),
+          ),
+          GoRoute(
+            path: 'cashflow',
+            builder: (_, __) => const CashflowPage(),
+          ),
+          GoRoute(
+            path: 'online',
+            builder: (_, __) => const OnlineAccountPage(),
           ),
         ],
       ),

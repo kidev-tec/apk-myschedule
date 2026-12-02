@@ -4,6 +4,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'api_config.dart';
 import 'paywall_flag.dart';
 
+/// Fallback do 402 quando o server não manda `hint` (CP-3, SPEC §5).
+/// Fonte primária da copy é o server (ADR-7) — troca sem release do app.
+const paywallFallbackHint =
+    'Assine para usar o AGENVA — R\$ 29,90/mês, preço promocional de lançamento.';
+
 /// Fonte do ID token do Firebase. `forceRefresh` pede um token novo na rede.
 typedef IdTokenProvider = Future<String?> Function({bool forceRefresh});
 
@@ -50,10 +55,14 @@ class ApiClient {
             }
           }
         }
-        // 402 → paywall: trial vencido/assinatura cancelada (RF-14)
+        // 402 → paywall: assinatura pendente/incompleta (RF-14).
+        // Copy vem do server (`hint`, ADR-7); fallback = CP-3.
         if (error.response?.statusCode == 402) {
-          PaywallFlag.hit('Período de teste encerrado. Renove a assinatura '
-              'para continuar agendando.');
+          final data = error.response?.data;
+          final hint = data is Map && data['hint'] is String
+              ? data['hint'] as String
+              : null;
+          PaywallFlag.hit(hint ?? paywallFallbackHint);
         }
         handler.next(error);
       },

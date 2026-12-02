@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minha_agenda/core/api/api_client.dart';
+import 'package:minha_agenda/core/api/paywall_flag.dart';
 
 /// Adapter falso: registra cada requisição (path + Authorization) e
 /// responde 200 só quando o token bate com [validToken].
@@ -22,6 +23,27 @@ class _FakeAdapter implements HttpClientAdapter {
     return ResponseBody.fromString(
       jsonEncode(ok ? {'ok': true} : {'error': 'token inválido ou expirado'}),
       ok ? 200 : 401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Adapter do 402: corpo configurável (com/sem `hint` do server).
+class _PaywallAdapter implements HttpClientAdapter {
+  _PaywallAdapter(this.body);
+  final Map<String, dynamic> body;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      402,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -83,5 +105,51 @@ void main() {
     final r = await api.dio.get('/me');
     expect(r.statusCode, 200);
     expect(adapter.calls, ['/me Bearer salvo']);
+  });
+
+  group('402 paywall (RF-F7/AC-4)', () {
+    setUp(() => PaywallFlag.clear());
+
+    test('com hint do server: usa o hint (ADR-7)', () async {
+      const hint = 'Assine para usar o AGENVA — R\$ 29,90/mês, '
+          'preço promocional de lançamento.';
+      final api = ApiClient(
+          adapter: _PaywallAdapter({
+            'error': 'assinatura necessária',
+            'hint': hint,
+            'subscription_status': 'incomplete',
+          }),
+          idToken: ({bool forceRefresh = false}) async => 't');
+      await expectLater(
+          api.dio.get('/me'),
+          throwsA(isA<DioException>()
+              .having((e) => e.response?.statusCode, 'status', 402)));
+      expect(PaywallFlag.lastMessage.value, hint);
+    });
+
+    test('sem hint: fallback CP-3 (copy promocional)', () async {
+      final api = ApiClient(
+          adapter: _PaywallAdapter({'error': 'assinatura necessária'}),
+          idToken: ({bool forceRefresh = false}) async => 't');
+      await expectLater(
+          api.dio.get('/me'),
+          throwsA(isA<DioException>()
+              .having((e) => e.response?.statusCode, 'status', 402)));
+      expect(PaywallFlag.lastMessage.value, paywallFallbackHint);
+      expect(paywallFallbackHint, contains('R\$ 29,90/mês'));
+      expect(paywallFallbackHint.toLowerCase(), contains('preço promocional'));
+      expect(paywallFallbackHint.toLowerCase(), isNot(contains('teste')));
+    });
+
+    test('hint não-string: fallback CP-3 também', () async {
+      final api = ApiClient(
+          adapter: _PaywallAdapter({'error': 'x', 'hint': 42}),
+          idToken: ({bool forceRefresh = false}) async => 't');
+      await expectLater(
+          api.dio.get('/me'),
+          throwsA(isA<DioException>()
+              .having((e) => e.response?.statusCode, 'status', 402)));
+      expect(PaywallFlag.lastMessage.value, paywallFallbackHint);
+    });
   });
 }

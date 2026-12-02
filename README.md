@@ -68,7 +68,7 @@ lib/
 
 ## Fluxo principal
 
-Login (Firebase) → `/auth/sync` na API (cria user + business com trial de 30 dias no 1º acesso) → onboarding de 3 passos → agenda do dia.
+Login (Firebase) → `/auth/sync` na API (cria user + business com assinatura pendente — sem período de teste; o app direciona para o `/paywall` com R$ 29,90/mês, preço promocional de lançamento) → assinatura (Asaas) → onboarding de 3 passos → agenda do dia. Usuárias do grupo piloto ficam isentas (status `pilot`).
 
 ## Licença
 

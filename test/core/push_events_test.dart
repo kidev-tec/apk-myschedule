@@ -15,7 +15,7 @@ void main() {
     final events = PushEvents();
     var count = 0;
     events.agendaChanged.addListener(() => count++);
-    events.handle({'type': 'trial_reminder'});
+    events.handle({'type': 'marketing_notice'});
     events.handle(const {});
     expect(count, 0);
   });

@@ -186,7 +186,7 @@ void main() {
         MapEntry(
             200,
             '{"name":"Studio Teste","business_type":"beauty",'
-            '"subscription_status":"active","trial_ends_at":null,'
+            '"subscription_status":"active",'
             '"email":"x@t.com"}'),
       ]),
     );
@@ -215,7 +215,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final adapter = _MeAdapter('{"name":"Studio","business_type":"beauty",'
-        '"subscription_status":"active","trial_ends_at":null,'
+        '"subscription_status":"active",'
         '"buffer_min":0}');
 
     await tester.pumpWidget(_wrap(ApiClient(adapter: adapter)));
