@@ -12,11 +12,15 @@ class PlanOrder {
     required this.annual,
     this.installments = 1,
     this.expectedCents,
+    this.promoCode,
   });
 
   final bool annual;
   final int installments;
   final int? expectedCents;
+
+  /// Link de promoção: a API usa o plano e o preço dele.
+  final String? promoCode;
 }
 
 enum CheckoutResult { opened, priceChanged, stopped }
@@ -88,6 +92,7 @@ Future<CheckoutResult> startCheckout({
       'plan': order.annual ? 'annual' : 'monthly',
       'installments': order.installments,
       if (order.expectedCents != null) 'expected_cents': order.expectedCents,
+      if (order.promoCode != null) 'promo_code': order.promoCode,
     });
     final invoiceUrl = resp.data['invoiceUrl'] as String?;
     if (!context.mounted) return CheckoutResult.stopped;
