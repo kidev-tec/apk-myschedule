@@ -8,14 +8,12 @@ import '../../core/auth/auth_controller.dart';
 import '../../core/auth/entry_route.dart';
 import '../../core/auth/trial_info.dart';
 import '../settings/push_init_service.dart';
-import 'subscription_checkout.dart';
+import 'plan_picker.dart';
 
 /// Tela de paywall direto (RF-F2, SPEC-fim-gratuidade-APK v1.0.0).
 ///
 /// Degustação vencida sem assinatura (`incomplete`) sempre cai aqui.
-/// Copy canônica: CP-4 título, CP-2 preço, CP-1 badge promocional, CP-5
-/// linha de cancelamento/leitura, CP-7 botão. O checkout Asaas é o mesmo
-/// do settings (RF-F3) — não reinventa nada.
+/// Preços, mensagem e parcelas vêm do painel ([PlanPicker]).
 class PaywallPage extends StatefulWidget {
   const PaywallPage({super.key, this.api});
 
@@ -27,6 +25,7 @@ class PaywallPage extends StatefulWidget {
 }
 
 class _PaywallPageState extends State<PaywallPage> {
+  late final ApiClient _api = widget.api ?? ApiClient();
   bool _busy = false;
   late final AppLifecycleListener _lifecycle;
 
@@ -45,13 +44,12 @@ class _PaywallPageState extends State<PaywallPage> {
   /// Rota de entrada confirmada pelo servidor. Sem resposta da API, fica aqui:
   /// o fallback offline do [resolveEntryRoute] abriria a agenda sem pagamento.
   Future<String> _confirmedRoute() async {
-    final api = widget.api ?? ApiClient();
     try {
-      await api.dio.get('/me');
+      await _api.dio.get('/me');
     } catch (_) {
       return '/paywall';
     }
-    return resolveEntryRoute(api);
+    return resolveEntryRoute(_api);
   }
 
   /// Voltou do navegador: se o pagamento já caiu, entra sem precisar tocar.
@@ -75,20 +73,6 @@ class _PaywallPageState extends State<PaywallPage> {
     await PushInitService().unregisterCurrentToken();
     await auth.signOut();
     router.go('/login');
-  }
-
-  Future<void> _subscribe() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await runCpfCheckout(
-        context: context,
-        api: widget.api ?? ApiClient(),
-        onRefresh: _refresh,
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   /// Depois de pagar (webhook → active): refaz o /me e segue o fluxo.
@@ -138,39 +122,12 @@ class _PaywallPageState extends State<PaywallPage> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'R\$ 29,90/mês', // CP-2
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.tertiaryContainer,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Text(
-                      'Preço promocional de lançamento — por tempo limitado', // CP-1
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const Text(
                   'Assine para continuar usando o AGENVA depois do período de '
                   'teste. Seus dados ficam guardados. Cancele quando quiser.',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: _busy ? null : _subscribe,
-                  child: const Text('Assinar agora'), // CP-7
-                ),
+                PlanPicker(api: _api, onRefresh: _refresh),
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: _busy ? null : _refresh,

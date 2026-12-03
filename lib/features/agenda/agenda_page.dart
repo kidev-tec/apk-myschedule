@@ -167,6 +167,8 @@ class _AgendaPageState extends ConsumerState<AgendaPage> {
       router.push('/waitlist?date=${target.waitlistDate}');
     } else if (target.openLinks) {
       router.push('/links');
+    } else if (target.openSubscription) {
+      router.push('/subscription');
     } else {
       _openTarget(target);
     }
@@ -445,6 +447,13 @@ class _AgendaPageState extends ConsumerState<AgendaPage> {
                                     child: Text(msg,
                                         style: const TextStyle(
                                             color: Colors.white, fontSize: 13)),
+                                  ),
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                        foregroundColor: Colors.white),
+                                    onPressed: () =>
+                                        context.push('/subscription'),
+                                    child: const Text('Ver planos'),
                                   ),
                                 ],
                               ),

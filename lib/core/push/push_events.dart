@@ -55,15 +55,22 @@ class PushTarget {
       {this.waitlistDate,
       this.day,
       this.appointmentId,
-      this.openLinks = false});
+      this.openLinks = false,
+      this.openSubscription = false});
   final String? waitlistDate;
   final DateTime? day;
   final String? appointmentId;
   final bool openLinks;
 
+  /// Aviso de vencimento: abre Minha assinatura.
+  final bool openSubscription;
+
   static PushTarget? from(Map<String, dynamic> data) {
     if (linkNotificationTypes.contains(data['type'])) {
       return const PushTarget(openLinks: true);
+    }
+    if (data['type'] == 'billing') {
+      return const PushTarget(openSubscription: true);
     }
     // agendamento pelo link do estabelecimento: fica na agenda do
     // profissional, não na de quem recebe este aviso — só abre o app

@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/entry_route.dart';
 import '../../core/auth/trial_info.dart';
+import '../finance/money.dart';
+import 'plans.dart';
 
 /// Aviso do 1º acesso: a conta nova tem dias de teste e depois precisa assinar.
 class TrialPage extends StatefulWidget {
@@ -19,18 +21,20 @@ class TrialPage extends StatefulWidget {
 }
 
 class _TrialPageState extends State<TrialPage> {
+  late final ApiClient _api = widget.api ?? ApiClient();
+  // sem rede o aviso continua, só sem o valor
+  late final Future<Plans> _plans = Plans.load(_api)..ignore();
   bool _busy = false;
 
   Future<void> _start() async {
     setState(() => _busy = true);
-    final api = widget.api ?? ApiClient();
     try {
-      final me = await api.dio.get('/me');
+      final me = await _api.dio.get('/me');
       await TrialInfo.markNoticeSeen(me.data);
     } catch (_) {
       // sem rede: segue pelo fallback do resolveEntryRoute
     }
-    final route = await resolveEntryRoute(api);
+    final route = await resolveEntryRoute(_api);
     if (!mounted) return;
     setState(() => _busy = false);
     context.go(route);
@@ -65,10 +69,14 @@ class _TrialPageState extends State<TrialPage> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Depois dos 7 dias, para continuar usando, é preciso assinar: '
-                  'R\$ 29,90/mês.',
-                  textAlign: TextAlign.center,
+                FutureBuilder<Plans>(
+                  future: _plans,
+                  builder: (_, snap) => Text(
+                    'Depois dos 7 dias, para continuar usando, é preciso '
+                    'assinar o plano mensal ou anual'
+                    '${snap.hasData ? ': a partir de ${formatCents(snap.data!.monthlyCents)}/mês' : ''}.',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
                 const SizedBox(height: 24),
                 FilledButton(

@@ -7,7 +7,7 @@ import 'paywall_flag.dart';
 /// Fallback do 402 quando o server não manda `hint` (CP-3, SPEC §5).
 /// Fonte primária da copy é o server (ADR-7) — troca sem release do app.
 const paywallFallbackHint =
-    'Assine para usar o AGENVA — R\$ 29,90/mês, preço promocional de lançamento.';
+    'Sua assinatura não está em dia. Veja os planos para continuar usando o AGENVA.';
 
 /// Fonte do ID token do Firebase. `forceRefresh` pede um token novo na rede.
 typedef IdTokenProvider = Future<String?> Function({bool forceRefresh});
