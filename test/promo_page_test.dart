@@ -127,6 +127,10 @@ void main() {
               path: '/agenda',
               builder: (_, __) => const Scaffold(body: Text('AGENDA'))),
           GoRoute(
+              path: '/subscription',
+              builder: (_, __) =>
+                  const Scaffold(body: Text('MINHA ASSINATURA'))),
+          GoRoute(
               path: '/planos',
               builder: (_, __) => const Scaffold(body: PromoLinkButton())),
         ]),
@@ -166,6 +170,30 @@ void main() {
       expect(find.text('Como pagar'), findsNothing);
       await pay(tester);
       expect(launcher.launched, ['https://pay.asaas.com/p']);
+    });
+
+    testWidgets('"Já paguei": só sai da tela quando a API confirma',
+        (tester) async {
+      mock(_promo());
+      adapter.onPost('/billing/checkout',
+          (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/p'}),
+          data: Matchers.any);
+      void status(String v) => adapter.onGet(
+          '/billing/subscription', (s) => s.reply(200, {'status': v}));
+      status('pilot');
+      await pump(tester);
+      await pay(tester);
+      await tester.tap(find.text('Já paguei — atualizar'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ainda não vimos'), findsOneWidget);
+      expect(find.text('Assinar com esta promoção'), findsOneWidget);
+
+      status('active');
+      await pay(tester);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      await tester.tap(find.text('Já paguei — atualizar'));
+      await tester.pumpAndSettle();
+      expect(find.text('MINHA ASSINATURA'), findsOneWidget);
     });
 
     testWidgets('anual parcelado: mostra total, juros e prazo', (tester) async {

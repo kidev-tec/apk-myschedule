@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
+import '../../core/api/paywall_flag.dart';
 import '../../core/auth/entry_route.dart';
 import '../../core/push/promo_link.dart';
 import '../finance/money.dart';
@@ -95,6 +96,34 @@ class _PromoPageState extends State<PromoPage> {
     if (mounted) context.go(route);
   }
 
+  /// "Já paguei": pergunta à API. Pago, vai para Minha assinatura; não só volta
+  /// para a tela anterior, que ainda mostraria a conta sem pagar.
+  Future<void> _refreshPaid() async {
+    try {
+      final r = await _api.dio.get('/billing/subscription');
+      if (!mounted) return;
+      if (r.data['status'] == 'active') {
+        PaywallFlag.clear();
+        context.go('/agenda');
+        context.push('/subscription');
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Ainda não vimos o pagamento. Se já pagou, aguarde um momento '
+            'e tente de novo.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(humanError(e))),
+      );
+    }
+  }
+
   Future<void> _subscribe() async {
     final promo = _promo;
     if (_busy || promo == null) return;
@@ -103,7 +132,7 @@ class _PromoPageState extends State<PromoPage> {
       final result = await runCpfCheckout(
         context: context,
         api: _api,
-        onRefresh: _leave,
+        onRefresh: _refreshPaid,
         order: PlanOrder(
           annual: promo['plan'] == 'annual',
           installments: _count,

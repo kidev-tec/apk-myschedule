@@ -44,6 +44,7 @@ jobs:
           plutil -lint ios/Runner/GoogleService-Info.plist
 
       # O Google Sign-In no iOS volta para o app pelo URL scheme REVERSED_CLIENT_ID.
+      # O item 0 já existe no Info.plist (scheme agenva, links de promoção).
       - name: Registrar URL scheme do Google Sign-In
         run: |
           PLIST=ios/Runner/GoogleService-Info.plist
@@ -52,11 +53,10 @@ jobs:
             exit 1
           fi
           /usr/libexec/PlistBuddy \
-            -c 'Add :CFBundleURLTypes array' \
-            -c 'Add :CFBundleURLTypes:0 dict' \
-            -c 'Add :CFBundleURLTypes:0:CFBundleTypeRole string Editor' \
-            -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' \
-            -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $REVERSED" \
+            -c 'Add :CFBundleURLTypes:1 dict' \
+            -c 'Add :CFBundleURLTypes:1:CFBundleTypeRole string Editor' \
+            -c 'Add :CFBundleURLTypes:1:CFBundleURLSchemes array' \
+            -c "Add :CFBundleURLTypes:1:CFBundleURLSchemes:0 string $REVERSED" \
             ios/Runner/Info.plist
 
       - name: Get Dependencies
