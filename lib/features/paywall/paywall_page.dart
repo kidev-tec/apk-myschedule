@@ -42,11 +42,24 @@ class _PaywallPageState extends State<PaywallPage> {
     super.dispose();
   }
 
+  /// Rota de entrada confirmada pelo servidor. Sem resposta da API, fica aqui:
+  /// o fallback offline do [resolveEntryRoute] abriria a agenda sem pagamento.
+  Future<String> _confirmedRoute() async {
+    final api = widget.api ?? ApiClient();
+    try {
+      await api.dio.get('/me');
+    } catch (_) {
+      return '/paywall';
+    }
+    return resolveEntryRoute(api);
+  }
+
   /// Voltou do navegador: se o pagamento já caiu, entra sem precisar tocar.
   Future<void> _autoRefresh() async {
-    if (TrialInfo.endsAt.value != null) return; // ainda em teste: pode ficar
-    final route = await resolveEntryRoute(widget.api ?? ApiClient());
+    final route = await _confirmedRoute();
     if (!mounted || route == '/paywall') return;
+    // ainda em teste (o /me acabou de confirmar): pode ficar e assinar
+    if (TrialInfo.endsAt.value != null) return;
     PaywallFlag.clear();
     context.go(route);
   }
@@ -80,7 +93,7 @@ class _PaywallPageState extends State<PaywallPage> {
 
   /// Depois de pagar (webhook → active): refaz o /me e segue o fluxo.
   Future<void> _refresh() async {
-    final route = await resolveEntryRoute(widget.api ?? ApiClient());
+    final route = await _confirmedRoute();
     if (!mounted) return;
     if (route == '/paywall') {
       // webhook ainda não confirmou — segue aguardando o pagamento

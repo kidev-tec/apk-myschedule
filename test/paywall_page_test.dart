@@ -312,6 +312,65 @@ void main() {
       expect(find.text('AGENDA'), findsOneWidget);
     });
 
+    Future<void> resume(WidgetTester tester) async {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('pagou durante o teste: entra ao voltar do navegador',
+        (tester) async {
+      TrialInfo.endsAt.value = DateTime.now().add(const Duration(days: 5));
+      addTearDown(() => TrialInfo.endsAt.value = null);
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      adapter.onGet(
+          '/me',
+          (s) => s.reply(200, {
+                'subscription_status': 'active',
+                'onboarding_complete': true,
+              }));
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await resume(tester);
+      expect(find.text('AGENDA'), findsOneWidget);
+    });
+
+    testWidgets('em teste e sem pagar: continua na tela ao voltar',
+        (tester) async {
+      addTearDown(() => TrialInfo.endsAt.value = null);
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      final me = {
+        'id': 'biz-5',
+        'subscription_status': 'pilot',
+        'trial_ends_at':
+            DateTime.now().add(const Duration(days: 5)).toIso8601String(),
+        'onboarding_complete': true,
+      };
+      await TrialInfo.markNoticeSeen(me);
+      adapter.onGet('/me', (s) => s.reply(200, me));
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await resume(tester);
+      expect(find.text('Assine o AGENVA'), findsOneWidget);
+    });
+
+    testWidgets('sem rede: voltar ou tocar em "Já paguei" não libera',
+        (tester) async {
+      FlutterSecureStorage.setMockInitialValues(
+          {'onboarding_complete': 'true'});
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await resume(tester);
+      await tester.tap(find.text('Já paguei — atualizar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Assine o AGENVA'), findsOneWidget);
+    });
+
     testWidgets('aviso dos 7 dias: Começar segue para o onboarding', (
       tester,
     ) async {
