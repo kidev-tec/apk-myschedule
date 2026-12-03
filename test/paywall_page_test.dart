@@ -16,7 +16,9 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 import 'package:minha_agenda/core/api/api_client.dart';
 import 'package:minha_agenda/core/auth/entry_route.dart';
+import 'package:minha_agenda/core/auth/trial_info.dart';
 import 'package:minha_agenda/features/paywall/paywall_page.dart';
+import 'package:minha_agenda/features/paywall/trial_page.dart';
 
 class _FakeFirebasePlatform extends FirebasePlatform {
   final Map<String, FirebaseAppPlatform> _apps = {};
@@ -139,6 +141,44 @@ void main() {
       expect(await resolveEntryRoute(client), '/onboarding');
     });
 
+    test('em teste: mostra o aviso uma vez e depois segue', () async {
+      final adapter = DioAdapter(
+        dio: Dio(BaseOptions(baseUrl: 'http://mock.local')),
+      );
+      final client = _client(adapter);
+      final end = DateTime.now().add(const Duration(days: 7));
+      final me = {
+        'id': 'biz-1',
+        'subscription_status': 'pilot',
+        'trial_ends_at': end.toIso8601String(),
+        'onboarding_complete': false,
+      };
+      adapter.onGet('/me', (s) => s.reply(200, me));
+      expect(await resolveEntryRoute(client), '/trial');
+      expect(TrialInfo.endsAt.value, end);
+      await TrialInfo.markNoticeSeen(me);
+      expect(await resolveEntryRoute(client), '/onboarding');
+      // outra conta no mesmo aparelho vê o próprio aviso
+      expect(await TrialInfo.noticeSeen({'id': 'biz-2'}), isFalse);
+      TrialInfo.endsAt.value = null;
+    });
+
+    test('dias restantes e quem está em teste', () {
+      final now = DateTime(2026, 12, 3, 12);
+      String left(Duration d) => TrialInfo.remaining(now.add(d), now: now);
+      expect(left(const Duration(days: 7)), 'Faltam 7 dias do seu teste');
+      expect(left(const Duration(hours: 25)), 'Faltam 2 dias do seu teste');
+      expect(left(const Duration(hours: 3)), 'Último dia do seu teste');
+      expect(TrialInfo.endOf({'subscription_status': 'pilot'}), isNull);
+      expect(
+        TrialInfo.endOf({
+          'subscription_status': 'active',
+          'trial_ends_at': '2026-12-10T12:00:00Z',
+        }),
+        isNull,
+      );
+    });
+
     test('canceled → /agenda (leitura + banner, RF-F8)', () async {
       final adapter =
           DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
@@ -245,6 +285,69 @@ void main() {
       expect(launcher.launched, ['https://pay.asaas.com/x']);
       // botão fixo da tela + ação do snackbar
       expect(find.text('Já paguei — atualizar'), findsNWidgets(2));
+    });
+
+    testWidgets('tem saída da conta; pago no navegador → entra ao voltar', (
+      tester,
+    ) async {
+      final adapter = DioAdapter(
+        dio: Dio(BaseOptions(baseUrl: 'http://mock.local')),
+      );
+      adapter.onGet(
+        '/me',
+        (s) => s.reply(200, {
+          'subscription_status': 'active',
+          'onboarding_complete': true,
+        }),
+      );
+      await tester.pumpWidget(wrap(_client(adapter)));
+      expect(find.text('Sair da conta'), findsOneWidget);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('AGENDA'), findsOneWidget);
+    });
+
+    testWidgets('aviso dos 7 dias: Começar segue para o onboarding', (
+      tester,
+    ) async {
+      final adapter = DioAdapter(
+        dio: Dio(BaseOptions(baseUrl: 'http://mock.local')),
+      );
+      adapter.onGet(
+        '/me',
+        (s) => s.reply(200, {
+          'id': 'biz-9',
+          'subscription_status': 'pilot',
+          'trial_ends_at':
+              DateTime.now().add(const Duration(days: 7)).toIso8601String(),
+          'onboarding_complete': false,
+        }),
+      );
+      final router = GoRouter(
+        initialLocation: '/trial',
+        routes: [
+          GoRoute(
+            path: '/trial',
+            builder: (_, __) => TrialPage(api: _client(adapter)),
+          ),
+          GoRoute(
+            path: '/onboarding',
+            builder: (_, __) => const Scaffold(body: TrialBanner()),
+          ),
+        ],
+      );
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      expect(find.text('Você tem 7 dias para testar'), findsOneWidget);
+      expect(find.textContaining('R\$ 29,90/mês'), findsOneWidget);
+      await tester.tap(find.text('Começar meu teste'));
+      await tester.pumpAndSettle();
+      expect(find.text('Faltam 7 dias do seu teste'), findsOneWidget);
+      TrialInfo.endsAt.value = null;
     });
 
     testWidgets('"Já paguei" com status ainda incomplete: continua no paywall',

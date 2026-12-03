@@ -146,6 +146,22 @@ void main() {
         find.textContaining('Preço promocional de lançamento'), findsOneWidget);
   });
 
+  testWidgets('em teste: dias restantes COM botão de assinar', (tester) async {
+    adapter.onGet(
+      '/me',
+      (s) => s.reply(200, {
+        'name': 'Studio Teste',
+        'subscription_status': 'pilot',
+        'trial_ends_at':
+            DateTime.now().add(const Duration(days: 5)).toIso8601String(),
+        'email': 'x@t.com',
+      }),
+    );
+    await pumpPage(tester);
+    expect(find.text('Faltam 5 dias do seu teste'), findsOneWidget);
+    expect(find.text('Assinar agora'), findsOneWidget);
+  });
+
   testWidgets('pilot: acesso liberado, SEM botão de assinar (RF-F5)',
       (tester) async {
     adapter.onGet(

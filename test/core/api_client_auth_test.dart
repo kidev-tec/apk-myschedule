@@ -125,6 +125,7 @@ void main() {
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
       expect(PaywallFlag.lastMessage.value, hint);
+      expect(PaywallFlag.mustSubscribe.value, greaterThan(0));
     });
 
     test('sem hint: fallback CP-3 (copy promocional)', () async {
