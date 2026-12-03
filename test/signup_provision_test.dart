@@ -248,4 +248,41 @@ void main() {
     expect(api.calls, ['GET /me', 'POST /auth/sync', 'GET /me']);
     TrialInfo.endsAt.value = null;
   });
+
+  for (final (status, body, message) in [
+    (
+      503,
+      '{"error":"Não cancelamos sua assinatura."}',
+      'Não cancelamos sua assinatura.'
+    ),
+    (500, '{}', 'Algo deu errado no servidor. Tente novamente.'),
+  ]) {
+    testWidgets('excluir conta com erro $status mostra o motivo',
+        (tester) async {
+      final auth = AuthController.forTest(api: _client(_FailApi(status, body)));
+      final container = ProviderContainer(overrides: [
+        authControllerProvider.overrideWith((ref) => auth),
+      ]);
+      addTearDown(container.dispose);
+      container.read(authControllerProvider);
+      await tester.runAsync(auth.deleteAccount);
+      expect(container.read(authControllerProvider).error, message);
+      expect(container.read(authControllerProvider).isLoading, isFalse);
+    });
+  }
+}
+
+class _FailApi implements HttpClientAdapter {
+  _FailApi(this.status, this.body);
+  final int status;
+  final String body;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions o, _, __) async =>
+      ResponseBody.fromString(body, status, headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType]
+      });
+
+  @override
+  void close({bool force = false}) {}
 }

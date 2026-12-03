@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../api/api_client.dart';
+import '../api/api_error.dart';
 import '../storage/onboarding_store.dart';
 import 'auth_gate.dart';
 import 'saved_credentials.dart';
@@ -42,7 +43,7 @@ class AuthState {
 class AuthController extends StateNotifier<AuthState> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn();
-  final ApiClient _api = ApiClient();
+  final ApiClient _api;
 
   /// Cadastro em andamento: o listener espera o nome chegar ao Firebase antes
   /// de liberar o app, senão a conta nasce sem nome no servidor.
@@ -51,10 +52,13 @@ class AuthController extends StateNotifier<AuthState> {
   /// Construtor pra testes: pula o listener de authStateChanges (que toca
   /// Firebase nativo — impossível em testes unit/widget). Estado inicial
   /// injetado. Só expõe o state, métodos reais não são chamados nos tests.
-  AuthController.forTest({AuthState? initial})
-      : super(initial ?? const AuthState());
+  AuthController.forTest({AuthState? initial, ApiClient? api})
+      : _api = api ?? ApiClient(),
+        super(initial ?? const AuthState());
 
-  AuthController() : super(const AuthState(isResolving: true)) {
+  AuthController()
+      : _api = ApiClient(),
+        super(const AuthState(isResolving: true)) {
     _initAuthListener();
   }
 
@@ -159,13 +163,10 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       try {
         await _api.dio.delete('/auth/account');
-      } catch (_) {
-        // se o Postgres falhar, não exclui o auth (evita órfão invertido)
-        state = state.copyWith(
-          isLoading: false,
-          error:
-              'Não foi possível excluir agora. Verifique a internet e tente novamente.',
-        );
+      } catch (e) {
+        // se o servidor falhar, não exclui o auth (evita órfão invertido) e
+        // mostra o motivo que ele deu (ex.: assinatura não cancelada)
+        state = state.copyWith(isLoading: false, error: humanError(e));
         return;
       }
       await _auth.currentUser?.delete();
