@@ -25,6 +25,16 @@ class TrialInfo {
         : 'Faltam $days dias do seu teste';
   }
 
+  /// Quanto falta para o texto de [remaining] mudar; null = não muda mais.
+  static Duration? untilNextChange(DateTime end, {DateTime? now}) {
+    final left = end.difference(now ?? DateTime.now());
+    final days = (left.inMinutes / Duration.minutesPerDay).ceil();
+    if (days <= 1) return null;
+    return left -
+        Duration(days: days - 1, minutes: 1) +
+        const Duration(seconds: 1);
+  }
+
   static const _storage = FlutterSecureStorage();
   static String _key(Object? me) => 'trial_notice_${(me as Map)['id']}';
 

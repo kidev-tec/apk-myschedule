@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -83,36 +85,76 @@ class _TrialPageState extends State<TrialPage> {
 }
 
 /// Faixa da agenda: quantos dias faltam, com atalho para assinar.
-class TrialBanner extends StatelessWidget {
-  const TrialBanner({super.key});
+class TrialBanner extends StatefulWidget {
+  const TrialBanner({super.key, this.now = DateTime.now});
+
+  /// Relógio trocável nos testes.
+  final DateTime Function() now;
+
+  @override
+  State<TrialBanner> createState() => _TrialBannerState();
+}
+
+class _TrialBannerState extends State<TrialBanner> {
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    // O tempo passa sem o fim do teste mudar: refaz a conta ao voltar do
+    // segundo plano e na virada de cada dia restante.
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
+    TrialInfo.endsAt.addListener(_refresh);
+    _schedule();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    TrialInfo.endsAt.removeListener(_refresh);
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    setState(() {});
+    _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    final end = TrialInfo.endsAt.value;
+    if (end == null) return;
+    final wait = TrialInfo.untilNextChange(end, now: widget.now());
+    if (wait != null) _timer = Timer(wait, _refresh);
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ValueListenableBuilder<DateTime?>(
-      valueListenable: TrialInfo.endsAt,
-      builder: (_, end, __) => end == null
-          ? const SizedBox.shrink()
-          : Material(
-              color: scheme.secondaryContainer,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 16, right: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        TrialInfo.remaining(end),
-                        style: TextStyle(color: scheme.onSecondaryContainer),
-                      ),
+    final end = TrialInfo.endsAt.value;
+    return end == null
+        ? const SizedBox.shrink()
+        : Material(
+            color: scheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16, right: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      TrialInfo.remaining(end, now: widget.now()),
+                      style: TextStyle(color: scheme.onSecondaryContainer),
                     ),
-                    TextButton(
-                      onPressed: () => context.push('/paywall'),
-                      child: const Text('Assinar'),
-                    ),
-                  ],
-                ),
+                  ),
+                  TextButton(
+                    onPressed: () => context.push('/paywall'),
+                    child: const Text('Assinar'),
+                  ),
+                ],
               ),
             ),
-    );
+          );
   }
 }
