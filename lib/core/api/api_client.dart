@@ -63,6 +63,9 @@ class ApiClient {
               ? data['hint'] as String
               : null;
           PaywallFlag.hit(hint ?? paywallFallbackHint);
+          if (data is Map && data['subscription_status'] == 'incomplete') {
+            PaywallFlag.mustSubscribe.value++;
+          }
         }
         handler.next(error);
       },

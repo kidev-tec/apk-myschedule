@@ -10,6 +10,7 @@ import 'package:dio/dio.dart';
 import 'package:share_plus/share_plus.dart';
 import 'account_kind_card.dart';
 import 'logo_service.dart';
+import '../../core/auth/trial_info.dart';
 import '../paywall/subscription_checkout.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_config.dart';
@@ -242,6 +243,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   String? get _subscriptionStatus => _me?['subscription_status'] as String?;
 
+  /// Fim da degustação; null = não está em teste.
+  DateTime? get _trialEnd => TrialInfo.endOf(_me);
+
+  /// Piloto antigo nunca paga (RF-F5); em teste já pode assinar.
+  bool get _canSubscribe =>
+      _subscriptionStatus != 'active' &&
+      (_subscriptionStatus != 'pilot' || _trialEnd != null);
+
   bool _loadingSubscription = false;
 
   /// Checkout Asaas reaproveitado (RF-F3): diálogo CPF → POST → browser.
@@ -263,7 +272,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       case 'active':
         return 'Assinatura ativa';
       case 'pilot':
-        return 'Acesso liberado — grupo piloto'; // CP-6
+        final end = _trialEnd;
+        return end == null
+            ? 'Acesso liberado — grupo piloto' // CP-6
+            : TrialInfo.remaining(end);
       case 'incomplete':
         return 'Assine o AGENVA'; // CP-4
       case 'canceled':
@@ -479,8 +491,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     subtitle: _subscriptionStatus == 'past_due'
                         ? const Text('Confira no seu e-mail')
                         : Text(_me?['name'] as String? ?? ''),
-                    trailing: (_subscriptionStatus != 'active' &&
-                            _subscriptionStatus != 'pilot')
+                    trailing: _canSubscribe
                         ? TextButton(
                             onPressed: _loadingSubscription
                                 ? null
@@ -490,8 +501,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         : null,
                   ),
                   // RF-F4: preço promocional no card (CP-2 + CP-1, sem prazo)
-                  if (_subscriptionStatus != 'active' &&
-                      _subscriptionStatus != 'pilot')
+                  if (_canSubscribe)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Wrap(
@@ -784,7 +794,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 const ListTile(
                   leading: Icon(Icons.info_outline),
                   title: Text('Versão'),
-                  subtitle: Text('2.1.1'),
+                  subtitle: Text('2.1.2'),
                 ),
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),

@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../api/api_client.dart';
+import '../api/api_error.dart';
+import '../storage/onboarding_store.dart';
 import 'auth_gate.dart';
 import 'saved_credentials.dart';
 
@@ -39,21 +43,29 @@ class AuthState {
 class AuthController extends StateNotifier<AuthState> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn();
-  final ApiClient _api = ApiClient();
+  final ApiClient _api;
+
+  /// Cadastro em andamento: o listener espera o nome chegar ao Firebase antes
+  /// de liberar o app, senão a conta nasce sem nome no servidor.
+  Completer<void>? _signup;
 
   /// Construtor pra testes: pula o listener de authStateChanges (que toca
   /// Firebase nativo — impossível em testes unit/widget). Estado inicial
   /// injetado. Só expõe o state, métodos reais não são chamados nos tests.
-  AuthController.forTest({AuthState? initial})
-      : super(initial ?? const AuthState());
+  AuthController.forTest({AuthState? initial, ApiClient? api})
+      : _api = api ?? ApiClient(),
+        super(initial ?? const AuthState());
 
-  AuthController() : super(const AuthState(isResolving: true)) {
+  AuthController()
+      : _api = ApiClient(),
+        super(const AuthState(isResolving: true)) {
     _initAuthListener();
   }
 
   void _initAuthListener() {
     _auth.authStateChanges().listen((User? user) async {
       if (user != null) {
+        await _signup?.future;
         try {
           // getIdToken() usa cache se estiver fresco — getIdToken(true)
           // força refresh na rede e pendura o state se a rede oscilar.
@@ -78,6 +90,8 @@ class AuthController extends StateNotifier<AuthState> {
       } else {
         await _api.clearTokens();
         state = const AuthState();
+        // a flag é do aparelho: não pode valer para a próxima conta
+        await OnboardingStore.reset();
       }
     });
   }
@@ -95,19 +109,36 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> createAccount(String email, String password,
       {String? name}) async {
     state = state.copyWith(isLoading: true, error: null);
+    final signup = _signup = Completer<void>();
     try {
       final cred = await _auth.createUserWithEmailAndPassword(
           email: email, password: password);
-      // nome do prestador: seta no Firebase (o /auth/sync repassa pro
-      // Postgres via authUser.name) e no perfil local na mesma hora.
+      // nome do prestador: seta no Firebase (a API lê de lá ao criar a conta
+      // no Postgres) e no perfil local na mesma hora.
       if (name != null && name.trim().isNotEmpty) {
-        await cred.user?.updateDisplayName(name.trim());
-        await cred.user?.reload();
+        await _bestEffort('nome', () async {
+          await cred.user?.updateDisplayName(name.trim());
+          await cred.user?.reload();
+        });
       }
-      await _auth.currentUser?.sendEmailVerification();
+      signup.complete();
+      await _bestEffort('verificação',
+          () async => _auth.currentUser?.sendEmailVerification());
     } on FirebaseAuthException catch (e) {
       state = state.copyWith(isLoading: false, error: _friendlyError(e.code));
       rethrow;
+    } finally {
+      if (!signup.isCompleted) signup.complete();
+      _signup = null;
+    }
+  }
+
+  /// A conta já existe: falha ou demora aqui não pode travar a entrada.
+  Future<void> _bestEffort(String what, Future<void> Function() run) async {
+    try {
+      await run().timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('[cadastro] $what falhou: $e');
     }
   }
 
@@ -132,13 +163,10 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       try {
         await _api.dio.delete('/auth/account');
-      } catch (_) {
-        // se o Postgres falhar, não exclui o auth (evita órfão invertido)
-        state = state.copyWith(
-          isLoading: false,
-          error:
-              'Não foi possível excluir agora. Verifique a internet e tente novamente.',
-        );
+      } catch (e) {
+        // se o servidor falhar, não exclui o auth (evita órfão invertido) e
+        // mostra o motivo que ele deu (ex.: assinatura não cancelada)
+        state = state.copyWith(isLoading: false, error: humanError(e));
         return;
       }
       await _auth.currentUser?.delete();
@@ -179,15 +207,6 @@ class AuthController extends StateNotifier<AuthState> {
           isLoading: false,
           error: 'Falha no login com Google. Tente novamente.');
       rethrow;
-    }
-  }
-
-  Future<void> syncWithBackend() async {
-    if (state.idToken == null) return;
-    try {
-      await _api.dio.post('/auth/sync', data: {'id_token': state.idToken});
-    } catch (_) {
-      // silencioso — backend sync é idempotente; retry na próxima abertura
     }
   }
 

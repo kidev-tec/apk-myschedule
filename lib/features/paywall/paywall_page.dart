@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/api/paywall_flag.dart';
+import '../../core/auth/auth_controller.dart';
 import '../../core/auth/entry_route.dart';
+import '../../core/auth/trial_info.dart';
+import '../settings/push_init_service.dart';
 import 'subscription_checkout.dart';
 
 /// Tela de paywall direto (RF-F2, SPEC-fim-gratuidade-APK v1.0.0).
 ///
-/// Novo usuário (`incomplete`) cai aqui ANTES do onboarding (ADR-1).
+/// Degustação vencida sem assinatura (`incomplete`) sempre cai aqui.
 /// Copy canônica: CP-4 título, CP-2 preço, CP-1 badge promocional, CP-5
 /// linha de cancelamento/leitura, CP-7 botão. O checkout Asaas é o mesmo
 /// do settings (RF-F3) — não reinventa nada.
@@ -23,6 +28,54 @@ class PaywallPage extends StatefulWidget {
 
 class _PaywallPageState extends State<PaywallPage> {
   bool _busy = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _autoRefresh);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// Rota de entrada confirmada pelo servidor. Sem resposta da API, fica aqui:
+  /// o fallback offline do [resolveEntryRoute] abriria a agenda sem pagamento.
+  Future<String> _confirmedRoute() async {
+    final api = widget.api ?? ApiClient();
+    try {
+      await api.dio.get('/me');
+    } catch (_) {
+      return '/paywall';
+    }
+    return resolveEntryRoute(api);
+  }
+
+  /// Voltou do navegador: se o pagamento já caiu, entra sem precisar tocar.
+  Future<void> _autoRefresh() async {
+    final route = await _confirmedRoute();
+    if (!mounted || route == '/paywall') return;
+    // ainda em teste (o /me acabou de confirmar): pode ficar e assinar
+    if (TrialInfo.endsAt.value != null) return;
+    PaywallFlag.clear();
+    context.go(route);
+  }
+
+  Future<void> _signOut() async {
+    setState(() => _busy = true);
+    final auth = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(authControllerProvider.notifier);
+    final router = GoRouter.of(context);
+    // antes de sair: a API só desvincula com a sessão ativa
+    await PushInitService().unregisterCurrentToken();
+    await auth.signOut();
+    router.go('/login');
+  }
 
   Future<void> _subscribe() async {
     if (_busy) return;
@@ -40,18 +93,22 @@ class _PaywallPageState extends State<PaywallPage> {
 
   /// Depois de pagar (webhook → active): refaz o /me e segue o fluxo.
   Future<void> _refresh() async {
-    final route = await resolveEntryRoute(widget.api ?? ApiClient());
+    final route = await _confirmedRoute();
     if (!mounted) return;
     if (route == '/paywall') {
       // webhook ainda não confirmou — segue aguardando o pagamento
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        duration: Duration(seconds: 6),
-        content:
-            Text('Ainda não vimos o pagamento. Se já pagou, aguarde um momento '
-                'e toque de novo.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 6),
+          content: Text(
+            'Ainda não vimos o pagamento. Se já pagou, aguarde um momento '
+            'e toque de novo.',
+          ),
+        ),
+      );
       return;
     }
+    PaywallFlag.clear();
     context.go(route);
   }
 
@@ -68,8 +125,11 @@ class _PaywallPageState extends State<PaywallPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.workspace_premium,
-                    size: 64, color: theme.colorScheme.primary),
+                Icon(
+                  Icons.workspace_premium,
+                  size: 64,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(height: 16),
                 const Text(
                   'Assine o AGENVA', // CP-4
@@ -85,8 +145,10 @@ class _PaywallPageState extends State<PaywallPage> {
                 const SizedBox(height: 8),
                 Center(
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.tertiaryContainer,
                       borderRadius: BorderRadius.circular(999),
@@ -100,8 +162,8 @@ class _PaywallPageState extends State<PaywallPage> {
                 ),
                 const SizedBox(height: 24),
                 const Text(
-                  'Sem período de teste. Cancele quando quiser — seus dados '
-                  'continuam acessíveis em modo leitura.', // CP-5
+                  'Assine para continuar usando o AGENVA depois do período de '
+                  'teste. Seus dados ficam guardados. Cancele quando quiser.',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
@@ -113,6 +175,10 @@ class _PaywallPageState extends State<PaywallPage> {
                 TextButton(
                   onPressed: _busy ? null : _refresh,
                   child: const Text('Já paguei — atualizar'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : _signOut,
+                  child: const Text('Sair da conta'),
                 ),
               ],
             ),
