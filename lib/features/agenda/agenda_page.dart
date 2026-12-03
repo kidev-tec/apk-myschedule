@@ -16,6 +16,7 @@ import '../../core/storage/sync_queue.dart';
 import '../../core/utils/duration_text.dart';
 import '../../core/utils/phone_br.dart';
 import '../../core/api/paywall_flag.dart';
+import '../paywall/trial_page.dart';
 import '../../core/update/update_service.dart';
 import '../../theme/app_theme.dart';
 import '../clients/public_link_badge.dart';
@@ -422,6 +423,7 @@ class _AgendaPageState extends ConsumerState<AgendaPage> {
                           ),
                         ),
                 ),
+                const TrialBanner(),
                 // Banner de paywall (RF-14): aparece quando a API devolve 402
                 ValueListenableBuilder<String?>(
                   valueListenable: PaywallFlag.lastMessage,

@@ -17,13 +17,15 @@ import 'package:minha_agenda/core/auth/auth_controller.dart';
 import 'package:minha_agenda/features/paywall/paywall_page.dart';
 import 'package:minha_agenda/main.dart';
 import 'package:minha_agenda/core/auth/entry_route.dart';
+import 'package:minha_agenda/core/auth/trial_info.dart';
 
 ApiClient _client(HttpClientAdapter adapter) => ApiClient(
     adapter: adapter, idToken: ({bool forceRefresh = false}) async => null);
 
 /// API sem a conta: /me dá 404 até o /auth/sync passar.
 class _Api implements HttpClientAdapter {
-  _Api({this.syncStatus = 201});
+  _Api({this.syncStatus = 201, this.trialEndsAt});
+  final String? trialEndsAt;
   final int syncStatus;
   final calls = <String>[];
   bool exists = false;
@@ -36,8 +38,11 @@ class _Api implements HttpClientAdapter {
       return _json(syncStatus, '{}');
     }
     return exists
-        ? _json(200,
-            '{"subscription_status":"incomplete","onboarding_complete":false}')
+        ? _json(
+            200,
+            '{"id":"b1","subscription_status":"${trialEndsAt == null ? 'incomplete' : 'pilot'}",'
+            '"trial_ends_at":${trialEndsAt == null ? null : '"$trialEndsAt"'},'
+            '"onboarding_complete":false}')
         : _json(404, '{"error":"Usuário não encontrado"}');
   }
 
@@ -230,5 +235,17 @@ void main() {
               () => resolveEntryRoute(_client(_Api(syncStatus: status)))),
           '/paywall');
     }
+  });
+
+  testWidgets('conta recém-criada com degustação → aviso dos 7 dias',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _Api(
+        trialEndsAt:
+            DateTime.now().add(const Duration(days: 7)).toIso8601String());
+    expect(
+        await tester.runAsync(() => resolveEntryRoute(_client(api))), '/trial');
+    expect(api.calls, ['GET /me', 'POST /auth/sync', 'GET /me']);
+    TrialInfo.endsAt.value = null;
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../storage/onboarding_store.dart';
+import 'trial_info.dart';
 
 /// Cliente da API usado pelo router (trocável nos testes).
 final entryApiProvider = Provider<ApiClient>((_) => ApiClient());
@@ -15,6 +16,9 @@ final entryApiProvider = Provider<ApiClient>((_) => ApiClient());
 /// `/paywall` ANTES do onboarding (ADR-1). `pilot`/`active`/`canceled`/
 /// `past_due` seguem o fluxo normal (pilot nunca vê paywall, RF-F5;
 /// canceled/past_due ficam em leitura + banner, RF-F8).
+///
+/// Conta em degustação vê uma vez o aviso dos 7 dias (`/trial`). Degustação
+/// vencida chega da API como `incomplete` e cai no `/paywall`.
 ///
 /// Fallback offline = flag local de onboarding (como hoje): sem consultar
 /// o server não há como saber o status — não tranca o usuário offline.
@@ -28,6 +32,7 @@ Future<String> resolveEntryRoute(ApiClient api) async {
   bool onboardingDone;
   try {
     final me = await _meOrProvision(api);
+    TrialInfo.update(me.data);
     final status = me.data['subscription_status'] as String?;
     final server = me.data['onboarding_complete'] as bool?;
     if (server != null) {
@@ -39,6 +44,10 @@ Future<String> resolveEntryRoute(ApiClient api) async {
     if (status == null || !_knownStatuses.contains(status.toLowerCase())) {
       // fail-closed: só rota o que o server confirmou que pode escrever
       return '/paywall';
+    }
+    if (TrialInfo.endsAt.value != null &&
+        !await TrialInfo.noticeSeen(me.data)) {
+      return '/trial';
     }
   } on DioException catch (e) {
     if (e.response?.statusCode == 404) return '/paywall';

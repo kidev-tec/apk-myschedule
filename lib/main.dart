@@ -14,7 +14,10 @@ import 'core/api/api_client.dart';
 import 'core/storage/local_cache.dart';
 import 'core/segment/segment_preset.dart';
 import 'core/auth/entry_route.dart';
+import 'core/api/paywall_flag.dart';
+import 'core/auth/trial_info.dart';
 import 'features/paywall/paywall_page.dart';
+import 'features/paywall/trial_page.dart';
 import 'features/onboarding/onboarding_page.dart';
 import 'features/agenda/agenda_page.dart';
 import 'features/agenda/booking_wizard.dart' as booking;
@@ -55,7 +58,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   bool segmentLoaded = false;
 
-  return GoRouter(
+  final router = GoRouter(
     // Quem já tem sessão nunca passa pelo login: espera na abertura.
     initialLocation: authState.isResolving || authState.isAuthenticated
         ? splashRoute
@@ -120,7 +123,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/onboarding',
         builder: (_, __) => const OnboardingPage(),
       ),
-      // paywall direto: novo usuário paga antes do onboarding (ADR-1)
+      // conta nova: aviso dos 7 dias de teste
+      GoRoute(
+        path: '/trial',
+        builder: (_, __) => const TrialPage(),
+      ),
+      // degustação vencida sem assinatura
       GoRoute(
         path: '/paywall',
         builder: (_, __) => const PaywallPage(),
@@ -248,6 +256,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  // Degustação venceu com o app aberto: a API recusou (402) ou o app voltou
+  // do segundo plano depois do prazo.
+  void toPaywall() {
+    if (authState.isAuthenticated) router.go('/paywall');
+  }
+
+  Future<void> checkExpired() async {
+    final end = TrialInfo.endsAt.value;
+    if (end == null || end.isAfter(DateTime.now())) return;
+    if (await resolveEntryRoute(ApiClient()) == '/paywall') toPaywall();
+  }
+
+  PaywallFlag.mustSubscribe.addListener(toPaywall);
+  final lifecycle = AppLifecycleListener(onResume: checkExpired);
+  ref.onDispose(() {
+    PaywallFlag.mustSubscribe.removeListener(toPaywall);
+    lifecycle.dispose();
+  });
+
+  return router;
 });
 
 void main() async {
