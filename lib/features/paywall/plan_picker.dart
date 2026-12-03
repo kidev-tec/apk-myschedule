@@ -5,6 +5,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../finance/money.dart';
 import 'plans.dart';
+import 'promo_page.dart';
 import 'subscription_checkout.dart';
 
 /// Selo com a mensagem da promoção, escrita no painel.
@@ -213,6 +214,8 @@ class _PlanPickerState extends State<PlanPicker> {
           onPressed: _busy ? null : _subscribe,
           child: Text(_annual ? 'Assinar plano anual' : 'Assinar plano mensal'),
         ),
+        const SizedBox(height: 8),
+        const PromoLinkButton(),
       ],
     );
   }
