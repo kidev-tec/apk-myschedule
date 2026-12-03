@@ -1,8 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../storage/onboarding_store.dart';
+
+/// Cliente da API usado pelo router (trocável nos testes).
+final entryApiProvider = Provider<ApiClient>((_) => ApiClient());
 
 /// Rota de entrada de quem acabou de logar (gate da SPEC §4).
 ///
@@ -14,12 +18,16 @@ import '../storage/onboarding_store.dart';
 ///
 /// Fallback offline = flag local de onboarding (como hoje): sem consultar
 /// o server não há como saber o status — não tranca o usuário offline.
+///
+/// 404 no `/me` NÃO é falta de rede: é conta sem espelho no Postgres. Cria
+/// com `/auth/sync` e refaz o `/me`. Se nem assim existir, vai ao paywall
+/// (nunca à agenda: a flag local pode ser de outra conta do aparelho).
 const _knownStatuses = {'active', 'pilot', 'canceled', 'past_due'};
 
 Future<String> resolveEntryRoute(ApiClient api) async {
   bool onboardingDone;
   try {
-    final me = await api.dio.get('/me');
+    final me = await _meOrProvision(api);
     final status = me.data['subscription_status'] as String?;
     final server = me.data['onboarding_complete'] as bool?;
     if (server != null) {
@@ -33,6 +41,7 @@ Future<String> resolveEntryRoute(ApiClient api) async {
       return '/paywall';
     }
   } on DioException catch (e) {
+    if (e.response?.statusCode == 404) return '/paywall';
     debugPrint('[router] fallback na flag local: ${e.type}');
     onboardingDone = await OnboardingStore.isComplete();
   } catch (e) {
@@ -40,4 +49,19 @@ Future<String> resolveEntryRoute(ApiClient api) async {
     onboardingDone = await OnboardingStore.isComplete();
   }
   return onboardingDone ? '/agenda' : '/onboarding';
+}
+
+Future<Response<dynamic>> _meOrProvision(ApiClient api) async {
+  try {
+    return await api.dio.get('/me');
+  } on DioException catch (missing) {
+    if (missing.response?.statusCode != 404) rethrow;
+    try {
+      await api.dio.post('/auth/sync', data: const <String, dynamic>{});
+    } on DioException catch (e) {
+      debugPrint('[router] /auth/sync falhou: ${e.type}');
+      throw missing; // a conta segue sem existir no servidor
+    }
+    return api.dio.get('/me');
+  }
 }

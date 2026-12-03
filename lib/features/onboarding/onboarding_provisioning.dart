@@ -21,7 +21,7 @@ Future<void> ensureProvisioned(
     if (e.response?.statusCode != 404) rethrow;
   }
 
-  await dio.post('/auth/sync', data: {'segment': segmentId});
+  await dio.post('/auth/sync', data: {'business_type': segmentId});
   // Refaz o PATCH que falhou com 404 — agora o user existe.
   await dio.patch('/me', data: {'business_type': segmentId});
 }
