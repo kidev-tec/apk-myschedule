@@ -13,8 +13,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:url_launcher_platform_interface/link.dart';
-import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'package:minha_agenda/core/api/api_client.dart';
 import 'package:minha_agenda/core/auth/auth_controller.dart';
@@ -52,31 +50,32 @@ class _FakeAuthController extends AuthController {
   _FakeAuthController() : super.forTest();
 }
 
-/// Captura launch() em vez de abrir browser real.
-class _FakeLauncher extends UrlLauncherPlatform {
-  final List<String> launched = [];
-  @override
-  LinkDelegate? get linkDelegate => null;
-
-  @override
-  Future<bool> launch(
-    String url, {
-    required bool useSafariVC,
-    required bool useWebView,
-    required bool enableJavaScript,
-    required bool enableDomStorage,
-    required bool universalLinksOnly,
-    required Map<String, String> headers,
-    String? webOnlyWindowName,
-  }) async {
-    launched.add(url);
-    return true;
-  }
-}
+const _plansJson = {
+  'monthly': {'price_cents': 2990, 'regular_cents': 6499},
+  'annual': {
+    'price_cents': 64990,
+    'regular_cents': 64990,
+    'savings_cents': 12998,
+    'installments': [
+      {'count': 12, 'installment_cents': 6093, 'total_cents': 73116},
+    ],
+  },
+  'promotion': {
+    'name': 'Lançamento',
+    'message': 'Mensagem do painel',
+    'monthly': true,
+    'annual': false,
+    'monthly_cycles': 3,
+    'ends_at': null,
+  },
+};
 
 Widget _wrap(ApiClient api) {
   final router = GoRouter(initialLocation: '/settings', routes: [
     GoRoute(path: '/settings', builder: (_, __) => SettingsPage(api: api)),
+    GoRoute(
+        path: '/subscription',
+        builder: (_, __) => const Scaffold(body: Text('ASSINATURA'))),
     GoRoute(
         path: '/login',
         builder: (_, __) => const Scaffold(body: Text('LOGIN'))),
@@ -107,16 +106,14 @@ void main() {
 
   late DioAdapter adapter;
   late ApiClient api;
-  late _FakeLauncher launcher;
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
-    launcher = _FakeLauncher();
-    UrlLauncherPlatform.instance = launcher;
-
     final dio = Dio(BaseOptions(baseUrl: 'http://mock.local'));
     adapter = DioAdapter(dio: dio);
     api = ApiClient(adapter: adapter);
+
+    adapter.onGet('/plans', (s) => s.reply(200, _plansJson));
 
     // default: novo usuário pós-fim-da-gratuidade (SPEC §3.1)
     adapter.onGet(
@@ -140,10 +137,9 @@ void main() {
     await pumpPage(tester);
     expect(find.text('Assine o AGENVA'), findsOneWidget);
     expect(find.text('Assinar agora'), findsOneWidget);
-    // RF-F4: card de assinatura exibe preço + badge promocional
+    // preço e mensagem do painel
     expect(find.text('R\$ 29,90/mês'), findsOneWidget);
-    expect(
-        find.textContaining('Preço promocional de lançamento'), findsOneWidget);
+    expect(find.text('Mensagem do painel'), findsOneWidget);
   });
 
   testWidgets('em teste: dias restantes COM botão de assinar', (tester) async {
@@ -200,59 +196,22 @@ void main() {
             }));
     await pumpPage(tester);
     expect(find.text('Pagamento pendente'), findsOneWidget);
-    expect(find.text('Confira no seu e-mail'), findsOneWidget);
+    expect(find.text('Pagar agora'), findsOneWidget);
+    // quem já assinou paga o preço contratado: sem preço novo no card
+    expect(find.textContaining('/mês'), findsNothing);
+  });
+
+  testWidgets('Assinar agora abre a escolha do plano', (tester) async {
+    await pumpPage(tester);
+    await tester.tap(find.text('Assinar agora'));
+    await tester.pumpAndSettle();
+    expect(find.text('ASSINATURA'), findsOneWidget);
+  });
+
+  testWidgets('sem preço do painel: card continua sem valor', (tester) async {
+    adapter.onGet('/plans', (s) => s.reply(500, {}));
+    await pumpPage(tester);
     expect(find.text('Assinar agora'), findsOneWidget);
-  });
-
-  testWidgets('checkout: POST + abre invoiceUrl no browser', (tester) async {
-    adapter.onPost('/billing/checkout',
-        (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/x'}),
-        data: Matchers.any);
-
-    await pumpPage(tester);
-    await tester.tap(find.text('Assinar agora'));
-    await tester.pumpAndSettle();
-
-    // dialog de CPF
-    expect(find.text('Seu CPF'), findsOneWidget);
-    await tester.enterText(
-        find.widgetWithText(TextField, 'CPF (só números)'), '20447670824');
-    await tester.tap(find.text('Continuar'));
-    await tester.pumpAndSettle();
-
-    expect(launcher.launched, ['https://pay.asaas.com/x']);
-    // snackbar com ação de atualizar
-    expect(find.text('Já paguei — atualizar'), findsOneWidget);
-  });
-
-  testWidgets('checkout 503: SnackBar humano, sem crash', (tester) async {
-    adapter.onPost('/billing/checkout',
-        (s) => s.reply(503, {'error': 'Cobrança indisponível no momento'}),
-        data: Matchers.any);
-
-    await pumpPage(tester);
-    await tester.tap(find.text('Assinar agora'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextField, 'CPF (só números)'), '20447670824');
-    await tester.tap(find.text('Continuar'));
-    await tester.pumpAndSettle();
-
-    expect(launcher.launched, isEmpty);
-    expect(find.text('Cobrança indisponível no momento'), findsOneWidget);
-  });
-
-  testWidgets('CPF com menos de 11 dígitos → SnackBar, sem chamar API',
-      (tester) async {
-    await pumpPage(tester);
-    await tester.tap(find.text('Assinar agora'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextField, 'CPF (só números)'), '123');
-    await tester.tap(find.text('Continuar'));
-    await tester.pumpAndSettle();
-
-    expect(launcher.launched, isEmpty);
-    expect(find.text('CPF precisa ter 11 números'), findsOneWidget);
+    expect(find.textContaining('/mês'), findsNothing);
   });
 }

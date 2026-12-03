@@ -17,6 +17,7 @@ import 'core/auth/entry_route.dart';
 import 'core/api/paywall_flag.dart';
 import 'core/auth/trial_info.dart';
 import 'features/paywall/paywall_page.dart';
+import 'features/paywall/subscription_page.dart';
 import 'features/paywall/trial_page.dart';
 import 'features/onboarding/onboarding_page.dart';
 import 'features/agenda/agenda_page.dart';
@@ -132,6 +133,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/paywall',
         builder: (_, __) => const PaywallPage(),
+      ),
+      GoRoute(
+        path: '/subscription',
+        builder: (_, __) => const SubscriptionPage(),
       ),
       GoRoute(
         path: '/agenda',

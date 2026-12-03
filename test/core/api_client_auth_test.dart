@@ -111,8 +111,7 @@ void main() {
     setUp(() => PaywallFlag.clear());
 
     test('com hint do server: usa o hint (ADR-7)', () async {
-      const hint = 'Assine para usar o AGENVA — R\$ 29,90/mês, '
-          'preço promocional de lançamento.';
+      const hint = 'Texto vindo do servidor.';
       final api = ApiClient(
           adapter: _PaywallAdapter({
             'error': 'assinatura necessária',
@@ -137,8 +136,8 @@ void main() {
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
       expect(PaywallFlag.lastMessage.value, paywallFallbackHint);
-      expect(paywallFallbackHint, contains('R\$ 29,90/mês'));
-      expect(paywallFallbackHint.toLowerCase(), contains('preço promocional'));
+      // sem preço fixo: o valor vem do painel
+      expect(paywallFallbackHint, isNot(contains('R\$')));
       expect(paywallFallbackHint.toLowerCase(), isNot(contains('teste')));
     });
 

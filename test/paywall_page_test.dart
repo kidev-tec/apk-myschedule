@@ -67,6 +67,26 @@ class _FakeLauncher extends UrlLauncherPlatform {
   }
 }
 
+const _plansJson = {
+  'monthly': {'price_cents': 2990, 'regular_cents': 6499},
+  'annual': {
+    'price_cents': 64990,
+    'regular_cents': 64990,
+    'savings_cents': 12998,
+    'installments': [
+      {'count': 12, 'installment_cents': 6093, 'total_cents': 73116},
+    ],
+  },
+  'promotion': {
+    'name': 'Lançamento',
+    'message': 'Mensagem do painel',
+    'monthly': true,
+    'annual': false,
+    'monthly_cycles': 3,
+    'ends_at': null,
+  },
+};
+
 ApiClient _client(DioAdapter adapter) => ApiClient(
     adapter: adapter,
     // sem Firebase nos testes do gate (evita channel pigeon do auth)
@@ -211,6 +231,9 @@ void main() {
       UrlLauncherPlatform.instance = launcher;
     });
 
+    void mockPlans(DioAdapter adapter) =>
+        adapter.onGet('/plans', (s) => s.reply(200, _plansJson));
+
     Widget wrap(ApiClient api) {
       final router = GoRouter(initialLocation: '/', routes: [
         GoRoute(path: '/', builder: (_, __) => PaywallPage(api: api)),
@@ -235,25 +258,123 @@ void main() {
       );
     }
 
-    testWidgets('copy canônica CP-4/CP-2/CP-1/CP-5 + botão CP-7 (AC-2)',
+    testWidgets('preços, mensagem e meses da promoção vêm do painel',
         (tester) async {
-      final dio = Dio(BaseOptions(baseUrl: 'http://mock.local'));
-      final adapter = DioAdapter(dio: dio);
-      final api = _client(adapter);
-      await tester.pumpWidget(wrap(api));
-      expect(find.text('Assine o AGENVA'), findsOneWidget); // CP-4
-      expect(find.text('R\$ 29,90/mês'), findsOneWidget); // CP-2
-      expect(find.text('Preço promocional de lançamento — por tempo limitado'),
-          findsOneWidget); // CP-1
-      expect(
-          find.textContaining('Cancele quando quiser'), // CP-5
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      mockPlans(adapter);
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await tester.pumpAndSettle();
+      expect(find.text('Assine o AGENVA'), findsOneWidget);
+      expect(find.text('Mensagem do painel'), findsOneWidget);
+      expect(find.text('R\$ 29,90/mês'), findsOneWidget);
+      expect(find.text('R\$ 64,99'), findsOneWidget); // riscado
+      expect(find.textContaining('Por 3 meses; depois, R\$ 64,99/mês'),
           findsOneWidget);
-      expect(find.text('Assinar agora'), findsOneWidget); // CP-7
-      // proibições de copy (§5): nada de gratuidade/contagem
-      // (termos compostos p/ o gate de grep AC-1 não pegar o próprio teste)
-      expect(find.textContaining('gr' 'átis'), findsNothing);
-      expect(find.textContaining('dias ' 'restantes'), findsNothing);
-      expect(find.textContaining('15 ' 'dias'), findsNothing);
+      expect(find.text('R\$ 649,90/ano'), findsOneWidget);
+      expect(find.text('Economize R\$ 129,98'), findsOneWidget);
+      expect(find.text('Assinar plano mensal'), findsOneWidget);
+    });
+
+    testWidgets('sem promoção: só os preços padrão', (tester) async {
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      adapter.onGet(
+          '/plans',
+          (s) => s.reply(200, {
+                'monthly': {'price_cents': 6499, 'regular_cents': 6499},
+                'annual': {
+                  'price_cents': 64990,
+                  'regular_cents': 64990,
+                  'savings_cents': 0,
+                  'installments': <dynamic>[],
+                },
+                'promotion': null,
+              }));
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await tester.pumpAndSettle();
+      expect(find.text('R\$ 64,99/mês'), findsOneWidget);
+      expect(find.textContaining('Economize'), findsNothing);
+      await tester.tap(find.text('Anual'));
+      await tester.pumpAndSettle();
+      expect(find.text('Como pagar'), findsNothing);
+      expect(find.textContaining('sem juros'), findsOneWidget);
+    });
+
+    testWidgets('preço não carregou: tenta de novo', (tester) async {
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Assinar plano'), findsNothing);
+      mockPlans(adapter);
+      await tester.tap(find.text('Tentar de novo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Assinar plano mensal'), findsOneWidget);
+    });
+
+    Future<void> payCpf(WidgetTester tester, String button) async {
+      await tester.ensureVisible(find.text(button));
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, 'CPF (só números)'), '20447670824');
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('anual em 12x: mostra total e juros e manda a escolha',
+        (tester) async {
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      mockPlans(adapter);
+      adapter.onPost('/billing/checkout',
+          (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/12x'}),
+          data: {
+            'cpf_cnpj': '20447670824',
+            'plan': 'annual',
+            'installments': 12,
+            'expected_cents': 73116,
+          });
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Anual'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('À vista: R\$ 649,90'));
+      await tester.tap(find.text('À vista: R\$ 649,90'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('12x de R\$ 60,93').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Só no cartão. Total: R\$ 731,16 (R\$ 81,26 de juros).'),
+          findsOneWidget);
+      await payCpf(tester, 'Assinar plano anual');
+      expect(launcher.launched, ['https://pay.asaas.com/12x']);
+    });
+
+    testWidgets('preço mudou: avisa, mostra o novo e não abre o pagamento',
+        (tester) async {
+      final adapter =
+          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
+      mockPlans(adapter);
+      adapter.onPost(
+          '/billing/checkout',
+          (s) => s.reply(409, {
+                'error': 'O preço foi atualizado. Confira o novo valor.',
+                'code': 'price_changed',
+              }),
+          data: Matchers.any);
+      await tester.pumpWidget(wrap(_client(adapter)));
+      await tester.pumpAndSettle();
+      adapter.onGet(
+          '/plans',
+          (s) => s.reply(200, {
+                ..._plansJson,
+                'monthly': {'price_cents': 3990, 'regular_cents': 6499},
+              }));
+      await payCpf(tester, 'Assinar plano mensal');
+      expect(launcher.launched, isEmpty);
+      expect(find.textContaining('preço foi atualizado'), findsOneWidget);
+      expect(find.text('R\$ 39,90/mês'), findsOneWidget);
     });
 
     testWidgets(
@@ -272,8 +393,11 @@ void main() {
           (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/x'}),
           data: Matchers.any);
 
+      mockPlans(adapter);
       await tester.pumpWidget(wrap(api));
-      await tester.tap(find.text('Assinar agora'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Assinar plano mensal'));
+      await tester.tap(find.text('Assinar plano mensal'));
       await tester.pumpAndSettle();
 
       expect(find.text('Seu CPF'), findsOneWidget);
@@ -387,6 +511,7 @@ void main() {
           'onboarding_complete': false,
         }),
       );
+      adapter.onGet('/plans', (s) => s.reply(200, _plansJson));
       final router = GoRouter(
         initialLocation: '/trial',
         routes: [
@@ -402,7 +527,8 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       expect(find.text('Você tem 7 dias para testar'), findsOneWidget);
-      expect(find.textContaining('R\$ 29,90/mês'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('a partir de R\$ 29,90/mês'), findsOneWidget);
       await tester.tap(find.text('Começar meu teste'));
       await tester.pumpAndSettle();
       expect(find.text('Faltam 7 dias do seu teste'), findsOneWidget);
@@ -421,7 +547,10 @@ void main() {
                 'onboarding_complete': false,
               }));
 
+      mockPlans(adapter);
       await tester.pumpWidget(wrap(api));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Já paguei — atualizar'));
       await tester.tap(find.text('Já paguei — atualizar'));
       await tester.pumpAndSettle();
 

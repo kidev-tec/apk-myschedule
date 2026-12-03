@@ -50,6 +50,7 @@ class AppNotification {
       'link_accepted' => (Icons.handshake, Colors.green.shade700),
       'link_rejected' => (Icons.person_off, Colors.red.shade700),
       'link_ended' => (Icons.link_off, Colors.blueGrey),
+      'billing' => (Icons.workspace_premium, Colors.orange.shade800),
       'aggregator_booking' => (Icons.groups, Colors.green.shade700),
       _ => (Icons.notifications, Colors.blueGrey),
     };
@@ -68,12 +69,16 @@ class NotificationsPage extends StatefulWidget {
   /// Aviso de vínculo: abre a tela de vínculos (injetável nos testes).
   final VoidCallback? onOpenLinks;
 
+  /// Aviso de vencimento: abre Minha assinatura (injetável nos testes).
+  final VoidCallback? onOpenSubscription;
+
   const NotificationsPage(
       {super.key,
       this.api,
       this.clock = DateTime.now,
       this.onOpenWaitlist,
-      this.onOpenLinks});
+      this.onOpenLinks,
+      this.onOpenSubscription});
 
   @override
   State<NotificationsPage> createState() => _NotificationsPageState();
@@ -142,6 +147,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (wlDate is String && mounted) {
       (widget.onOpenWaitlist ??
           (d) => context.push('/waitlist?date=$d'))(wlDate);
+      return;
+    }
+    if (n.type == 'billing' && mounted) {
+      (widget.onOpenSubscription ?? () => context.push('/subscription'))();
       return;
     }
     // o tipo vem fora do `data` na central (no push ele vem junto)
