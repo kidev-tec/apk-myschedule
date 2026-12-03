@@ -73,7 +73,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (target == resolveOnboarding) {
         // Gate de entrada (SPEC §4): /me decide paywall (incomplete) ou
         // onboarding/agenda (active/pilot/canceled/past_due).
-        return resolveEntryRoute(ApiClient());
+        return resolveEntryRoute(ref.read(entryApiProvider));
       }
       if (target != null) return target;
 

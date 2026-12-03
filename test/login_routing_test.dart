@@ -39,9 +39,6 @@ class _RoutingAuthController extends AuthController {
 
   @override
   Future<void> signInWithGoogle() async {}
-
-  @override
-  Future<void> syncWithBackend() async {}
 }
 
 class _FakeMultiFactor extends MultiFactorPlatform {

@@ -151,7 +151,7 @@ void main() {
 
       expect(
         syncPayload,
-        isA<Map>().having((m) => m['segment'], 'segment', 'barber'),
+        isA<Map>().having((m) => m['business_type'], 'business_type', 'barber'),
       );
       mocker.close();
     });
