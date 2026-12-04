@@ -1,20 +1,20 @@
-// Fim da gratuidade (SPEC-fim-gratuidade-APK v1.0.0) — tela /paywall:
-// gate de rota (resolveEntryRoute), copy canônica CP-1..CP-5/CP-7 e
-// checkout Asaas reaproveitado (RF-F2/F3/F4).
+// Fim da gratuidade — tela /paywall: gate de rota (resolveEntryRoute) e
+// aviso neutro. O app das lojas não vende o plano (Apple/Google): sem preço,
+// sem botão de compra e sem link para pagar fora.
 
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/firebase_core_platform_interface.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
-import 'package:url_launcher_platform_interface/link.dart';
-import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'package:minha_agenda/core/api/api_client.dart';
+import 'package:minha_agenda/core/api/plan_notice.dart';
 import 'package:minha_agenda/core/auth/entry_route.dart';
 import 'package:minha_agenda/core/auth/trial_info.dart';
 import 'package:minha_agenda/features/paywall/paywall_page.dart';
@@ -45,47 +45,6 @@ class _FakeFirebasePlatform extends FirebasePlatform {
   FirebaseAppPlatform app([String name = defaultFirebaseAppName]) =>
       _apps[name]!;
 }
-
-class _FakeLauncher extends UrlLauncherPlatform {
-  final List<String> launched = [];
-  @override
-  LinkDelegate? get linkDelegate => null;
-
-  @override
-  Future<bool> launch(
-    String url, {
-    required bool useSafariVC,
-    required bool useWebView,
-    required bool enableJavaScript,
-    required bool enableDomStorage,
-    required bool universalLinksOnly,
-    required Map<String, String> headers,
-    String? webOnlyWindowName,
-  }) async {
-    launched.add(url);
-    return true;
-  }
-}
-
-const _plansJson = {
-  'monthly': {'price_cents': 2990, 'regular_cents': 6499},
-  'annual': {
-    'price_cents': 64990,
-    'regular_cents': 64990,
-    'savings_cents': 12998,
-    'installments': [
-      {'count': 12, 'installment_cents': 6093, 'total_cents': 73116},
-    ],
-  },
-  'promotion': {
-    'name': 'Lançamento',
-    'message': 'Mensagem do painel',
-    'monthly': true,
-    'annual': false,
-    'monthly_cycles': 3,
-    'ends_at': null,
-  },
-};
 
 ApiClient _client(DioAdapter adapter) => ApiClient(
     adapter: adapter,
@@ -224,16 +183,6 @@ void main() {
   });
 
   group('PaywallPage', () {
-    late _FakeLauncher launcher;
-
-    setUp(() {
-      launcher = _FakeLauncher();
-      UrlLauncherPlatform.instance = launcher;
-    });
-
-    void mockPlans(DioAdapter adapter) =>
-        adapter.onGet('/plans', (s) => s.reply(200, _plansJson));
-
     Widget wrap(ApiClient api) {
       final router = GoRouter(initialLocation: '/', routes: [
         GoRoute(path: '/', builder: (_, __) => PaywallPage(api: api)),
@@ -258,162 +207,74 @@ void main() {
       );
     }
 
-    testWidgets('preços, mensagem e meses da promoção vêm do painel',
-        (tester) async {
-      final adapter =
-          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
-      mockPlans(adapter);
-      await tester.pumpWidget(wrap(_client(adapter)));
-      await tester.pumpAndSettle();
-      expect(find.text('Assine o AGENVA'), findsOneWidget);
-      expect(find.text('Mensagem do painel'), findsOneWidget);
-      expect(find.text('R\$ 29,90/mês'), findsOneWidget);
-      expect(find.text('R\$ 64,99'), findsOneWidget); // riscado
-      expect(find.textContaining('Por 3 meses; depois, R\$ 64,99/mês'),
-          findsOneWidget);
-      expect(find.text('R\$ 649,90/ano'), findsOneWidget);
-      expect(find.text('Economize R\$ 129,98'), findsOneWidget);
-      expect(find.text('Assinar plano mensal'), findsOneWidget);
-    });
-
-    testWidgets('sem promoção: só os preços padrão', (tester) async {
-      final adapter =
-          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
-      adapter.onGet(
-          '/plans',
-          (s) => s.reply(200, {
-                'monthly': {'price_cents': 6499, 'regular_cents': 6499},
-                'annual': {
-                  'price_cents': 64990,
-                  'regular_cents': 64990,
-                  'savings_cents': 0,
-                  'installments': <dynamic>[],
-                },
-                'promotion': null,
-              }));
-      await tester.pumpWidget(wrap(_client(adapter)));
-      await tester.pumpAndSettle();
-      expect(find.text('R\$ 64,99/mês'), findsOneWidget);
-      expect(find.textContaining('Economize'), findsNothing);
-      await tester.tap(find.text('Anual'));
-      await tester.pumpAndSettle();
-      expect(find.text('Como pagar'), findsNothing);
-      expect(find.textContaining('sem juros'), findsOneWidget);
-    });
-
-    testWidgets('preço não carregou: tenta de novo', (tester) async {
-      final adapter =
-          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
-      await tester.pumpWidget(wrap(_client(adapter)));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Assinar plano'), findsNothing);
-      mockPlans(adapter);
-      await tester.tap(find.text('Tentar de novo'));
-      await tester.pumpAndSettle();
-      expect(find.text('Assinar plano mensal'), findsOneWidget);
-    });
-
-    Future<void> payCpf(WidgetTester tester, String button) async {
-      await tester.ensureVisible(find.text(button));
-      await tester.tap(find.text(button));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-          find.widgetWithText(TextField, 'CPF (só números)'), '20447670824');
-      await tester.tap(find.text('Continuar'));
+    Future<void> resume(WidgetTester tester) async {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
       await tester.pumpAndSettle();
     }
 
-    testWidgets('anual em 12x: mostra total e juros e manda a escolha',
-        (tester) async {
+    DioAdapter incomplete() {
       final adapter =
           DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
-      mockPlans(adapter);
-      adapter.onPost('/billing/checkout',
-          (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/12x'}),
-          data: {
-            'cpf_cnpj': '20447670824',
-            'plan': 'annual',
-            'installments': 12,
-            'expected_cents': 73116,
-          });
-      await tester.pumpWidget(wrap(_client(adapter)));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Anual'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('À vista: R\$ 649,90'));
-      await tester.tap(find.text('À vista: R\$ 649,90'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('12x de R\$ 60,93').last);
-      await tester.pumpAndSettle();
-      expect(find.text('Só no cartão. Total: R\$ 731,16 (R\$ 81,26 de juros).'),
-          findsOneWidget);
-      await payCpf(tester, 'Assinar plano anual');
-      expect(launcher.launched, ['https://pay.asaas.com/12x']);
-    });
-
-    testWidgets('preço mudou: avisa, mostra o novo e não abre o pagamento',
-        (tester) async {
-      final adapter =
-          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
-      mockPlans(adapter);
-      adapter.onPost(
-          '/billing/checkout',
-          (s) => s.reply(409, {
-                'error': 'O preço foi atualizado. Confira o novo valor.',
-                'code': 'price_changed',
-              }),
-          data: Matchers.any);
-      await tester.pumpWidget(wrap(_client(adapter)));
-      await tester.pumpAndSettle();
-      adapter.onGet(
-          '/plans',
-          (s) => s.reply(200, {
-                ..._plansJson,
-                'monthly': {'price_cents': 3990, 'regular_cents': 6499},
-              }));
-      await payCpf(tester, 'Assinar plano mensal');
-      expect(launcher.launched, isEmpty);
-      expect(find.textContaining('preço foi atualizado'), findsOneWidget);
-      expect(find.text('R\$ 39,90/mês'), findsOneWidget);
-    });
-
-    testWidgets(
-        'checkout reaproveitado: CPF → POST /billing/checkout → invoiceUrl (AC-7)',
-        (tester) async {
-      final dio = Dio(BaseOptions(baseUrl: 'http://mock.local'));
-      final adapter = DioAdapter(dio: dio);
-      final api = _client(adapter);
       adapter.onGet(
           '/me',
           (s) => s.reply(200, {
                 'subscription_status': 'incomplete',
                 'onboarding_complete': false,
               }));
-      adapter.onPost('/billing/checkout',
-          (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/x'}),
-          data: Matchers.any);
+      return adapter;
+    }
 
-      mockPlans(adapter);
-      await tester.pumpWidget(wrap(api));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Assinar plano mensal'));
-      await tester.tap(find.text('Assinar plano mensal'));
-      await tester.pumpAndSettle();
+    /// Nada que convide a comprar: preço, plano, assinar, pagar, link.
+    void expectNoPurchase() {
+      for (final word in [
+        'R\$',
+        'Assin',
+        'Pagar',
+        'Já paguei',
+        'Mensal',
+        'Anual',
+        'promoção',
+        'http',
+      ]) {
+        expect(find.textContaining(word), findsNothing, reason: word);
+      }
+    }
 
-      expect(find.text('Seu CPF'), findsOneWidget);
-      await tester.enterText(
-          find.widgetWithText(TextField, 'CPF (só números)'), '20447670824');
-      await tester.tap(find.text('Continuar'));
+    testWidgets('Android: aviso neutro e cita o site, sem link nem preço',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(wrap(_client(incomplete())));
       await tester.pumpAndSettle();
-
-      expect(launcher.launched, ['https://pay.asaas.com/x']);
-      // botão fixo da tela + ação do snackbar
-      expect(find.text('Já paguei — atualizar'), findsNWidgets(2));
+      expect(find.text(PlanNotice.title), findsOneWidget);
+      expect(
+          find.textContaining(
+              'Acesse nosso site para gerenciar sua assinatura'),
+          findsOneWidget);
+      expect(find.text('Atualizar'), findsOneWidget);
+      expect(find.text('Sair da conta'), findsOneWidget);
+      expectNoPurchase();
+      debugDefaultTargetPlatformOverride = null;
     });
 
-    testWidgets('tem saída da conta; pago no navegador → entra ao voltar', (
-      tester,
-    ) async {
+    testWidgets('iPhone: aviso neutro, sem citar o site', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(wrap(_client(incomplete())));
+      await tester.pumpAndSettle();
+      expect(find.text(PlanNotice.title), findsOneWidget);
+      expect(find.textContaining(PlanNotice.noPlan), findsOneWidget);
+      expect(find.textContaining('site'), findsNothing);
+      expectNoPurchase();
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('assinou no site: entra ao voltar ao app', (tester) async {
       final adapter = DioAdapter(
         dio: Dio(BaseOptions(baseUrl: 'http://mock.local')),
       );
@@ -425,46 +286,11 @@ void main() {
         }),
       );
       await tester.pumpWidget(wrap(_client(adapter)));
-      expect(find.text('Sair da conta'), findsOneWidget);
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      await tester.pumpAndSettle();
-      expect(find.text('AGENDA'), findsOneWidget);
-    });
-
-    Future<void> resume(WidgetTester tester) async {
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('pagou durante o teste: entra ao voltar do navegador',
-        (tester) async {
-      TrialInfo.endsAt.value = DateTime.now().add(const Duration(days: 5));
-      addTearDown(() => TrialInfo.endsAt.value = null);
-      final adapter =
-          DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
-      adapter.onGet(
-          '/me',
-          (s) => s.reply(200, {
-                'subscription_status': 'active',
-                'onboarding_complete': true,
-              }));
-      await tester.pumpWidget(wrap(_client(adapter)));
       await resume(tester);
       expect(find.text('AGENDA'), findsOneWidget);
     });
 
-    testWidgets('em teste e sem pagar: continua na tela ao voltar',
-        (tester) async {
+    testWidgets('ainda em teste: continua na tela ao voltar', (tester) async {
       addTearDown(() => TrialInfo.endsAt.value = null);
       final adapter =
           DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
@@ -479,10 +305,10 @@ void main() {
       adapter.onGet('/me', (s) => s.reply(200, me));
       await tester.pumpWidget(wrap(_client(adapter)));
       await resume(tester);
-      expect(find.text('Assine o AGENVA'), findsOneWidget);
+      expect(find.text(PlanNotice.title), findsOneWidget);
     });
 
-    testWidgets('sem rede: voltar ou tocar em "Já paguei" não libera',
+    testWidgets('sem rede: voltar ou tocar em Atualizar não libera',
         (tester) async {
       FlutterSecureStorage.setMockInitialValues(
           {'onboarding_complete': 'true'});
@@ -490,14 +316,24 @@ void main() {
           DioAdapter(dio: Dio(BaseOptions(baseUrl: 'http://mock.local')));
       await tester.pumpWidget(wrap(_client(adapter)));
       await resume(tester);
-      await tester.tap(find.text('Já paguei — atualizar'));
+      await tester.tap(find.text('Atualizar'));
       await tester.pumpAndSettle();
-      expect(find.text('Assine o AGENVA'), findsOneWidget);
+      expect(find.text(PlanNotice.title), findsOneWidget);
     });
 
-    testWidgets('aviso dos 7 dias: Começar segue para o onboarding', (
-      tester,
-    ) async {
+    testWidgets('Atualizar ainda sem plano: avisa e continua na tela',
+        (tester) async {
+      await tester.pumpWidget(wrap(_client(incomplete())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Atualizar'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('Sua conta ainda não tem um plano ativo.'), findsOneWidget);
+      expect(find.text(PlanNotice.title), findsOneWidget);
+    });
+
+    testWidgets('aviso dos 7 dias: sem preço; Começar segue para o onboarding',
+        (tester) async {
       final adapter = DioAdapter(
         dio: Dio(BaseOptions(baseUrl: 'http://mock.local')),
       );
@@ -511,7 +347,6 @@ void main() {
           'onboarding_complete': false,
         }),
       );
-      adapter.onGet('/plans', (s) => s.reply(200, _plansJson));
       final router = GoRouter(
         initialLocation: '/trial',
         routes: [
@@ -528,34 +363,14 @@ void main() {
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       expect(find.text('Você tem 7 dias para testar'), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(find.textContaining('a partir de R\$ 29,90/mês'), findsOneWidget);
+      expect(find.textContaining('R\$'), findsNothing);
+      expect(find.textContaining('assinar'), findsNothing);
       await tester.tap(find.text('Começar meu teste'));
       await tester.pumpAndSettle();
       expect(find.text('Faltam 7 dias do seu teste'), findsOneWidget);
+      // a faixa não tem botão de compra
+      expect(find.text('Assinar'), findsNothing);
       TrialInfo.endsAt.value = null;
-    });
-
-    testWidgets('"Já paguei" com status ainda incomplete: continua no paywall',
-        (tester) async {
-      final dio = Dio(BaseOptions(baseUrl: 'http://mock.local'));
-      final adapter = DioAdapter(dio: dio);
-      final api = _client(adapter);
-      adapter.onGet(
-          '/me',
-          (s) => s.reply(200, {
-                'subscription_status': 'incomplete',
-                'onboarding_complete': false,
-              }));
-
-      mockPlans(adapter);
-      await tester.pumpWidget(wrap(api));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Já paguei — atualizar'));
-      await tester.tap(find.text('Já paguei — atualizar'));
-      await tester.pumpAndSettle();
-
-      // segue na tela de paywall (aguardando o webhook confirmar)
-      expect(find.text('Assine o AGENVA'), findsOneWidget);
     });
   });
 }

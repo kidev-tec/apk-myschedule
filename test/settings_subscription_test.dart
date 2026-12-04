@@ -1,7 +1,5 @@
-// Fim da gratuidade (SPEC-fim-gratuidade-APK v1.0.0): card Assinatura no
-// settings — estados pós-fim-da-gratuidade (incomplete/pilot) + regressão (active,
-// past_due) + checkout Asaas. A página usa ApiClient() direto; os testes
-// mockam o adapter global do Dio (mesma técnica do client_form).
+// Card Assinatura no settings: só a situação do plano. O app das lojas não
+// vende (Apple/Google): sem preço, sem "Assinar agora", sem "Pagar agora".
 
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -50,26 +48,6 @@ class _FakeAuthController extends AuthController {
   _FakeAuthController() : super.forTest();
 }
 
-const _plansJson = {
-  'monthly': {'price_cents': 2990, 'regular_cents': 6499},
-  'annual': {
-    'price_cents': 64990,
-    'regular_cents': 64990,
-    'savings_cents': 12998,
-    'installments': [
-      {'count': 12, 'installment_cents': 6093, 'total_cents': 73116},
-    ],
-  },
-  'promotion': {
-    'name': 'Lançamento',
-    'message': 'Mensagem do painel',
-    'monthly': true,
-    'annual': false,
-    'monthly_cycles': 3,
-    'ends_at': null,
-  },
-};
-
 Widget _wrap(ApiClient api) {
   final router = GoRouter(initialLocation: '/settings', routes: [
     GoRoute(path: '/settings', builder: (_, __) => SettingsPage(api: api)),
@@ -113,8 +91,6 @@ void main() {
     adapter = DioAdapter(dio: dio);
     api = ApiClient(adapter: adapter);
 
-    adapter.onGet('/plans', (s) => s.reply(200, _plansJson));
-
     // default: novo usuário pós-fim-da-gratuidade (SPEC §3.1)
     adapter.onGet(
         '/me',
@@ -131,18 +107,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets(
-      'incomplete: label Assine o AGENVA + preço promocional + botão Assinar agora',
+  /// Nada que convide a comprar no card.
+  void expectNoPurchase() {
+    for (final word in ['Assinar', 'Pagar', 'R\$', '/mês']) {
+      expect(find.textContaining(word), findsNothing, reason: word);
+    }
+  }
+
+  testWidgets('incomplete: sem plano ativo, sem preço nem botão de compra',
       (tester) async {
     await pumpPage(tester);
-    expect(find.text('Assine o AGENVA'), findsOneWidget);
-    expect(find.text('Assinar agora'), findsOneWidget);
-    // preço e mensagem do painel
-    expect(find.text('R\$ 29,90/mês'), findsOneWidget);
-    expect(find.text('Mensagem do painel'), findsOneWidget);
+    expect(find.text('Sua conta não tem um plano ativo.'), findsOneWidget);
+    expectNoPurchase();
   });
 
-  testWidgets('em teste: dias restantes COM botão de assinar', (tester) async {
+  testWidgets('em teste: dias restantes, sem botão de assinar', (tester) async {
     adapter.onGet(
       '/me',
       (s) => s.reply(200, {
@@ -155,10 +134,10 @@ void main() {
     );
     await pumpPage(tester);
     expect(find.text('Faltam 5 dias do seu teste'), findsOneWidget);
-    expect(find.text('Assinar agora'), findsOneWidget);
+    expectNoPurchase();
   });
 
-  testWidgets('pilot: acesso liberado, SEM botão de assinar (RF-F5)',
+  testWidgets('pilot: acesso liberado, sem abrir a assinatura (RF-F5)',
       (tester) async {
     adapter.onGet(
         '/me',
@@ -169,49 +148,34 @@ void main() {
             }));
     await pumpPage(tester);
     expect(find.text('Acesso liberado — grupo piloto'), findsOneWidget);
-    expect(find.text('Assinar agora'), findsNothing);
+    await tester.tap(find.text('Acesso liberado — grupo piloto'));
+    await tester.pumpAndSettle();
+    expect(find.text('ASSINATURA'), findsNothing);
   });
 
-  testWidgets('active: sem botão de assinar', (tester) async {
-    adapter.onGet(
-        '/me',
-        (s) => s.reply(200, {
-              'name': 'Studio Teste',
-              'subscription_status': 'active',
-              'email': 'x@t.com',
-            }));
-    await pumpPage(tester);
-    expect(find.text('Assinatura ativa'), findsOneWidget);
-    expect(find.text('Assinar agora'), findsNothing);
+  testWidgets('active, cancelado e vencido: só a situação', (tester) async {
+    for (final (status, label) in [
+      ('active', 'Plano ativo'),
+      ('canceled', 'Plano cancelado'),
+      ('past_due', 'Plano vencido'),
+    ]) {
+      adapter.onGet(
+          '/me',
+          (s) => s.reply(200, {
+                'name': 'Studio Teste',
+                'subscription_status': status,
+                'email': 'x@t.com',
+              }));
+      await pumpPage(tester);
+      expect(find.text(label), findsOneWidget);
+      expectNoPurchase();
+    }
   });
 
-  testWidgets('past_due: copy de pagamento pendente + botão (RF-F8)',
-      (tester) async {
-    adapter.onGet(
-        '/me',
-        (s) => s.reply(200, {
-              'name': 'Studio Teste',
-              'subscription_status': 'past_due',
-              'email': 'x@t.com',
-            }));
+  testWidgets('tocar no card abre Minha assinatura', (tester) async {
     await pumpPage(tester);
-    expect(find.text('Pagamento pendente'), findsOneWidget);
-    expect(find.text('Pagar agora'), findsOneWidget);
-    // quem já assinou paga o preço contratado: sem preço novo no card
-    expect(find.textContaining('/mês'), findsNothing);
-  });
-
-  testWidgets('Assinar agora abre a escolha do plano', (tester) async {
-    await pumpPage(tester);
-    await tester.tap(find.text('Assinar agora'));
+    await tester.tap(find.text('Sua conta não tem um plano ativo.'));
     await tester.pumpAndSettle();
     expect(find.text('ASSINATURA'), findsOneWidget);
-  });
-
-  testWidgets('sem preço do painel: card continua sem valor', (tester) async {
-    adapter.onGet('/plans', (s) => s.reply(500, {}));
-    await pumpPage(tester);
-    expect(find.text('Assinar agora'), findsOneWidget);
-    expect(find.textContaining('/mês'), findsNothing);
   });
 }

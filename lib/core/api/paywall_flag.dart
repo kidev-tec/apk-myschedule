@@ -15,7 +15,7 @@ class PaywallFlag {
 
   static void hit(String message) => lastMessage.value = message;
 
-  /// Degustação venceu com o app aberto: o router leva à tela de assinatura.
+  /// Degustação venceu com o app aberto: o router leva ao aviso de plano.
   static final ValueNotifier<int> mustSubscribe = ValueNotifier(0);
 
   static void clear() => lastMessage.value = null;
