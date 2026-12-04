@@ -40,7 +40,8 @@ void main() {
     await pump(tester, ok: false);
     await tester.tap(find.text('Termos de uso'));
     await tester.pump();
-    expect(find.text('Não deu para abrir agora. Endereço: agenva.app.br/termos'),
+    expect(
+        find.text('Não deu para abrir agora. Endereço: agenva.app.br/termos'),
         findsOneWidget);
   });
 
