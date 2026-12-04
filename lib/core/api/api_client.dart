@@ -3,11 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'api_config.dart';
 import 'paywall_flag.dart';
-
-/// Fallback do 402 quando o server não manda `hint` (CP-3, SPEC §5).
-/// Fonte primária da copy é o server (ADR-7) — troca sem release do app.
-const paywallFallbackHint =
-    'Sua assinatura não está em dia. Veja os planos para continuar usando o AGENVA.';
+import 'plan_notice.dart';
 
 /// Fonte do ID token do Firebase. `forceRefresh` pede um token novo na rede.
 typedef IdTokenProvider = Future<String?> Function({bool forceRefresh});
@@ -55,14 +51,11 @@ class ApiClient {
             }
           }
         }
-        // 402 → paywall: assinatura pendente/incompleta (RF-14).
-        // Copy vem do server (`hint`, ADR-7); fallback = CP-3.
+        // 402 → sem plano ativo (RF-14). O texto é sempre o do app: o app
+        // das lojas não pode pedir compra nem levar para pagar fora.
         if (error.response?.statusCode == 402) {
           final data = error.response?.data;
-          final hint = data is Map && data['hint'] is String
-              ? data['hint'] as String
-              : null;
-          PaywallFlag.hit(hint ?? paywallFallbackHint);
+          PaywallFlag.hit(PlanNotice.blocked);
           if (data is Map && data['subscription_status'] == 'incomplete') {
             PaywallFlag.mustSubscribe.value++;
           }

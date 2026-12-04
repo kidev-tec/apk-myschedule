@@ -6,10 +6,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/entry_route.dart';
 import '../../core/auth/trial_info.dart';
-import '../finance/money.dart';
-import 'plans.dart';
 
-/// Aviso do 1º acesso: a conta nova tem dias de teste e depois precisa assinar.
+/// Aviso do 1º acesso: a conta nova tem 7 dias gratuitos.
+///
+/// Sem preço e sem convite para assinar: o app das lojas não vende o plano.
 class TrialPage extends StatefulWidget {
   const TrialPage({super.key, this.api});
 
@@ -22,8 +22,6 @@ class TrialPage extends StatefulWidget {
 
 class _TrialPageState extends State<TrialPage> {
   late final ApiClient _api = widget.api ?? ApiClient();
-  // sem rede o aviso continua, só sem o valor
-  late final Future<Plans> _plans = Plans.load(_api)..ignore();
   bool _busy = false;
 
   Future<void> _start() async {
@@ -68,16 +66,6 @@ class _TrialPageState extends State<TrialPage> {
                   'Use o AGENVA completo, sem pagar nada e sem informar cartão.',
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 12),
-                FutureBuilder<Plans>(
-                  future: _plans,
-                  builder: (_, snap) => Text(
-                    'Depois dos 7 dias, para continuar usando, é preciso '
-                    'assinar o plano mensal ou anual'
-                    '${snap.hasData ? ': a partir de ${formatCents(snap.data!.monthlyCents)}/mês' : ''}.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _busy ? null : _start,
@@ -92,7 +80,7 @@ class _TrialPageState extends State<TrialPage> {
   }
 }
 
-/// Faixa da agenda: quantos dias faltam, com atalho para assinar.
+/// Faixa da agenda: quantos dias gratuitos faltam (sem botão de compra).
 class TrialBanner extends StatefulWidget {
   const TrialBanner({super.key, this.now = DateTime.now});
 
@@ -147,20 +135,10 @@ class _TrialBannerState extends State<TrialBanner> {
         : Material(
             color: scheme.secondaryContainer,
             child: Padding(
-              padding: const EdgeInsets.only(left: 16, right: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      TrialInfo.remaining(end, now: widget.now()),
-                      style: TextStyle(color: scheme.onSecondaryContainer),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => context.push('/paywall'),
-                    child: const Text('Assinar'),
-                  ),
-                ],
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Text(
+                TrialInfo.remaining(end, now: widget.now()),
+                style: TextStyle(color: scheme.onSecondaryContainer),
               ),
             ),
           );

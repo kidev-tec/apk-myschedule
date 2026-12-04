@@ -4,11 +4,12 @@ import 'package:intl/intl.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/paywall_flag.dart';
-import '../finance/money.dart';
-import 'plan_picker.dart';
-import 'subscription_checkout.dart';
+import '../../core/api/plan_notice.dart';
 
-/// Minha assinatura: plano, validade, pagamentos, pagar e cancelar.
+/// Minha assinatura: só a situação do plano (qual é e até quando vale).
+///
+/// O app das lojas não vende, não mostra preço e não leva para pagar ou
+/// cancelar fora (regras da Apple e do Google). Isso é feito no site.
 class SubscriptionPage extends StatefulWidget {
   const SubscriptionPage({super.key, this.api});
 
@@ -24,12 +25,11 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   late final AppLifecycleListener _lifecycle;
   Map<String, dynamic>? _data;
   String? _error;
-  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    // voltou do navegador: o pagamento já pode ter caído
+    // voltou ao app: a situação pode ter mudado
     _lifecycle = AppLifecycleListener(onResume: _load);
     _load();
   }
@@ -54,99 +54,45 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
     }
   }
 
-  Future<void> _payOpen() async {
-    setState(() => _busy = true);
-    try {
-      await runCpfCheckout(
-        context: context,
-        api: _api,
-        onRefresh: _load,
-        order: const PlanOrder(annual: false),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _cancel() async {
-    final until = _date(_data?['paid_until']);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Cancelar assinatura?'),
-        content: Text(
-          until == null || _expired
-              ? 'A cobrança mensal para. Seus dados ficam guardados.'
-              : 'A cobrança mensal para. Você usa o AGENVA até $until e seus '
-                  'dados ficam guardados.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Manter'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Cancelar assinatura'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await _api.dio.post('/billing/cancel');
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Assinatura cancelada.')),
-      );
-      await _load();
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(humanError(e))));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  DateTime? _time(Object? iso) =>
-      iso is String ? DateTime.tryParse(iso)?.toLocal() : null;
-
   String? _date(Object? iso) {
-    final t = _time(iso);
+    final t = iso is String ? DateTime.tryParse(iso)?.toLocal() : null;
     return t == null ? null : DateFormat('dd/MM/yyyy').format(t);
-  }
-
-  bool get _expired {
-    final until = _time(_data?['paid_until']);
-    return until != null && until.isBefore(DateTime.now());
   }
 
   String _planName(Object? plan) => switch (plan) {
         'annual' => 'Plano anual',
         'monthly' => 'Plano mensal',
-        _ => 'Assinatura',
+        _ => 'Plano',
       };
 
-  /// Situação em uma frase, sem termo técnico.
+  /// Situação em uma frase, sem preço e sem pedir pagamento.
   String _situation(Map<String, dynamic> d) {
     final until = _date(d['paid_until']);
     final grace = _date(d['grace_until']);
+    final active = d['status'] == 'active';
     if (d['canceled'] == true) {
-      return d['status'] == 'active' && until != null
-          ? 'Cancelada. Você usa até $until.'
-          : 'Cancelada.';
+      return active && until != null
+          ? 'Cancelado. Você usa até $until.'
+          : 'Cancelado.';
     }
     if (d['overdue'] == true) {
-      return d['status'] == 'active' && grace != null
-          ? 'Pagamento atrasado. Você usa normalmente até $grace.'
-          : 'Pagamento atrasado. Você vê seus dados, mas não cria nem edita.';
+      return active && grace != null
+          ? 'Vencido. Você usa normalmente até $grace.'
+          : 'Vencido. Você vê seus dados, mas não cria nem edita.';
     }
-    if (d['status'] != 'active') return 'Você ainda não assinou.';
-    if (until == null) return 'Ativa.';
+    if (d['status'] == 'pilot') return 'Você está no período gratuito.';
+    if (!active) return PlanNotice.noPlan;
+    if (until == null) return 'Ativo.';
     return d['plan'] == 'annual'
-        ? 'Ativa até $until. Não renova sozinha.'
-        : 'Ativa. Próximo vencimento: $until.';
+        ? 'Ativo até $until.'
+        : 'Ativo. Próximo vencimento: $until.';
   }
+
+  /// Sem plano em dia: avisa (no Android, cita o site, sem link).
+  bool _needsPlan(Map<String, dynamic> d) =>
+      d['status'] != 'active' && d['status'] != 'pilot' ||
+      d['overdue'] == true ||
+      d['canceled'] == true;
 
   @override
   Widget build(BuildContext context) {
@@ -173,109 +119,40 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                         ),
                       ),
               )
-            : RefreshIndicator(onRefresh: _load, child: _content(d)),
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _planName(d['plan']),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(_situation(d)),
+                            if (_needsPlan(d) &&
+                                PlanNotice.siteHint != null) ...[
+                              const SizedBox(height: 8),
+                              Text(PlanNotice.siteHint!),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
       ),
     );
-  }
-
-  Widget _content(Map<String, dynamic> d) {
-    final price = d['price_cents'] as int?;
-    final payments = (d['payments'] as List?) ?? const [];
-    final installments = d['installments'] as int? ?? 1;
-    // mensalidade atrasada: paga a que está aberta, pelo preço contratado
-    final openMonthly = d['overdue'] == true && d['can_cancel'] == true;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _planName(d['plan']),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(_situation(d)),
-                if (price != null && d['plan'] == 'monthly')
-                  Text('${formatCents(price)}/mês')
-                else if (price != null && d['plan'] == 'annual')
-                  Text(
-                    installments > 1
-                        ? '${formatCents(price)} em ${installments}x'
-                        : formatCents(price),
-                  ),
-                if (openMonthly) ...[
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _busy ? null : _payOpen,
-                    child: const Text('Pagar mensalidade'),
-                  ),
-                ],
-                if (d['can_cancel'] == true)
-                  TextButton(
-                    onPressed: _busy ? null : _cancel,
-                    child: const Text('Cancelar assinatura'),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (d['can_pay'] == true) ...[
-          const SizedBox(height: 16),
-          Text(
-            openMonthly
-                ? 'Ou troque para o anual'
-                : d['plan'] == 'annual' && d['status'] == 'active'
-                    ? 'Renovar'
-                    : 'Escolha seu plano',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-          PlanPicker(
-            key: ValueKey(openMonthly),
-            api: _api,
-            onRefresh: _load,
-            annualOnly: openMonthly,
-          ),
-        ],
-        if (payments.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const Text(
-            'Pagamentos',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          for (final p in payments)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                p['value_cents'] is int
-                    ? formatCents(p['value_cents'] as int)
-                    : _planName(p['plan']),
-              ),
-              subtitle: Text(_dueDate(p['due_date'])),
-              trailing: Text(switch (p['status']) {
-                'paid' => 'Pago',
-                'overdue' => 'Atrasado',
-                _ => 'Devolvido',
-              }),
-            ),
-        ],
-      ],
-    );
-  }
-
-  /// "2026-12-10" → "Vencimento: 10/12/2026" (data sem hora, sem fuso).
-  String _dueDate(Object? date) {
-    final parts = date is String ? date.split('-') : const <String>[];
-    return parts.length == 3
-        ? 'Vencimento: ${parts[2]}/${parts[1]}/${parts[0]}'
-        : 'Assinatura AGENVA';
   }
 }

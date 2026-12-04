@@ -28,21 +28,6 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Link de promoção: https verificado (assetlinks.json no site). -->
-            <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="agenva.app.br" android:pathPrefix="/promo/" />
-            </intent-filter>
-            <!-- Botão "Abrir no app" da página do link. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="agenva" android:host="app" android:pathPrefix="/promo/" />
-            </intent-filter>
         </activity>
         <!-- Push sem canal explícito cai no canal "Agendamentos" (MainActivity). -->
         <meta-data
