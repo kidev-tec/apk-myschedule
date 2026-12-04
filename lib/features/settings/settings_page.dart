@@ -10,10 +10,8 @@ import 'package:dio/dio.dart';
 import 'package:share_plus/share_plus.dart';
 import 'account_kind_card.dart';
 import 'logo_service.dart';
+import '../../core/api/plan_notice.dart';
 import '../../core/auth/trial_info.dart';
-import '../finance/money.dart';
-import '../paywall/plan_picker.dart';
-import '../paywall/plans.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_config.dart';
 import '../../core/segment/segment_preset.dart';
@@ -98,7 +96,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   void initState() {
     super.initState();
     _loadMe();
-    _loadPlans();
     _loadGCalStatus();
   }
 
@@ -249,24 +246,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// Fim da degustação; null = não está em teste.
   DateTime? get _trialEnd => TrialInfo.endOf(_me);
 
-  /// Piloto antigo nunca paga (RF-F5); em teste já pode assinar.
-  bool get _canSubscribe =>
-      _subscriptionStatus != 'active' &&
-      (_subscriptionStatus != 'pilot' || _trialEnd != null);
-
-  /// Piloto antigo nunca paga: não há plano para mostrar.
-  bool get _hasPlan => _canSubscribe || _subscriptionStatus == 'active';
-
-  Plans? _plans;
-
-  Future<void> _loadPlans() async {
-    try {
-      final plans = await Plans.load(widget.api ?? ApiClient());
-      if (mounted) setState(() => _plans = plans);
-    } catch (_) {
-      // sem preço no card: a tela da assinatura mostra e tenta de novo
-    }
-  }
+  /// Piloto antigo nunca paga (RF-F5): não há plano para mostrar.
+  bool get _hasPlan => _subscriptionStatus != 'pilot' || _trialEnd != null;
 
   Future<void> _openSubscription() async {
     await context.push('/subscription');
@@ -276,20 +257,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String get _subscriptionLabel {
     switch (_subscriptionStatus) {
       case 'active':
-        return 'Assinatura ativa';
+        return 'Plano ativo';
       case 'pilot':
         final end = _trialEnd;
         return end == null
             ? 'Acesso liberado — grupo piloto' // CP-6
             : TrialInfo.remaining(end);
-      case 'incomplete':
-        return 'Assine o AGENVA'; // CP-4
       case 'canceled':
-        return 'Assinatura cancelada';
+        return 'Plano cancelado';
       case 'past_due':
-        return 'Pagamento pendente';
-      default: // desconhecido → trata como incomplete (fail-closed)
-        return 'Assine o AGENVA';
+        return 'Plano vencido';
+      default: // incomplete ou desconhecido (fail-closed); sem convite a comprar
+        return PlanNotice.noPlan;
     }
   }
 
@@ -482,52 +461,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             _skeletonTile(),
             _skeletonTile(),
           ],
-          // Assinatura (RF-14) — card reflete o estado do webhook;
-          // botão de assinar aparece em todo estado que não seja
-          // active/pilot (pilot nunca paga, RF-F5).
+          // Assinatura (RF-14): só a situação. O app das lojas não vende o
+          // plano nem leva para pagar fora (Apple/Google); isso é no site.
           if (_me != null)
             Card(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ListTile(
-                    leading: Icon(Icons.workspace_premium,
-                        color: _subscriptionColor),
-                    title: Text(_subscriptionLabel),
-                    subtitle: Text(_me?['name'] as String? ?? ''),
-                    onTap: _hasPlan ? _openSubscription : null,
-                    trailing: _canSubscribe
-                        ? TextButton(
-                            onPressed: _openSubscription,
-                            child: Text(_subscriptionStatus == 'past_due'
-                                ? 'Pagar agora'
-                                : 'Assinar agora'),
-                          )
-                        : _hasPlan
-                            ? const Icon(Icons.chevron_right)
-                            : null,
-                  ),
-                  // preço e mensagem do painel
-                  if (_canSubscribe &&
-                      _subscriptionStatus != 'past_due' &&
-                      _plans != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${formatCents(_plans!.monthlyCents)}/mês',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          if (_plans!.promotion case final promo?)
-                            PromotionPill(promo.message, fontSize: 11),
-                        ],
-                      ),
-                    ),
-                ],
+              child: ListTile(
+                leading:
+                    Icon(Icons.workspace_premium, color: _subscriptionColor),
+                title: Text(_subscriptionLabel),
+                subtitle: Text(_me?['name'] as String? ?? ''),
+                onTap: _hasPlan ? _openSubscription : null,
+                trailing: _hasPlan ? const Icon(Icons.chevron_right) : null,
               ),
             ),
           const SizedBox(height: 8),

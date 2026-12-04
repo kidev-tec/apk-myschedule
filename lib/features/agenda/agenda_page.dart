@@ -448,13 +448,6 @@ class _AgendaPageState extends ConsumerState<AgendaPage> {
                                         style: const TextStyle(
                                             color: Colors.white, fontSize: 13)),
                                   ),
-                                  TextButton(
-                                    style: TextButton.styleFrom(
-                                        foregroundColor: Colors.white),
-                                    onPressed: () =>
-                                        context.push('/subscription'),
-                                    child: const Text('Ver planos'),
-                                  ),
                                 ],
                               ),
                             ),

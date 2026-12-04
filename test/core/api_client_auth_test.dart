@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minha_agenda/core/api/api_client.dart';
 import 'package:minha_agenda/core/api/paywall_flag.dart';
+import 'package:minha_agenda/core/api/plan_notice.dart';
 
 /// Adapter falso: registra cada requisição (path + Authorization) e
 /// responde 200 só quando o token bate com [validToken].
@@ -110,12 +111,12 @@ void main() {
   group('402 paywall (RF-F7/AC-4)', () {
     setUp(() => PaywallFlag.clear());
 
-    test('com hint do server: usa o hint (ADR-7)', () async {
-      const hint = 'Texto vindo do servidor.';
+    test('texto do servidor é ignorado: sempre o aviso neutro do app',
+        () async {
       final api = ApiClient(
           adapter: _PaywallAdapter({
             'error': 'assinatura necessária',
-            'hint': hint,
+            'hint': 'Assine agora em https://exemplo.com',
             'subscription_status': 'incomplete',
           }),
           idToken: ({bool forceRefresh = false}) async => 't');
@@ -123,11 +124,11 @@ void main() {
           api.dio.get('/me'),
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
-      expect(PaywallFlag.lastMessage.value, hint);
+      expect(PaywallFlag.lastMessage.value, PlanNotice.blocked);
       expect(PaywallFlag.mustSubscribe.value, greaterThan(0));
     });
 
-    test('sem hint: fallback CP-3 (copy promocional)', () async {
+    test('aviso neutro: sem preço, sem pedir compra, sem link', () async {
       final api = ApiClient(
           adapter: _PaywallAdapter({'error': 'assinatura necessária'}),
           idToken: ({bool forceRefresh = false}) async => 't');
@@ -135,21 +136,11 @@ void main() {
           api.dio.get('/me'),
           throwsA(isA<DioException>()
               .having((e) => e.response?.statusCode, 'status', 402)));
-      expect(PaywallFlag.lastMessage.value, paywallFallbackHint);
-      // sem preço fixo: o valor vem do painel
-      expect(paywallFallbackHint, isNot(contains('R\$')));
-      expect(paywallFallbackHint.toLowerCase(), isNot(contains('teste')));
-    });
-
-    test('hint não-string: fallback CP-3 também', () async {
-      final api = ApiClient(
-          adapter: _PaywallAdapter({'error': 'x', 'hint': 42}),
-          idToken: ({bool forceRefresh = false}) async => 't');
-      await expectLater(
-          api.dio.get('/me'),
-          throwsA(isA<DioException>()
-              .having((e) => e.response?.statusCode, 'status', 402)));
-      expect(PaywallFlag.lastMessage.value, paywallFallbackHint);
+      final msg = PaywallFlag.lastMessage.value!;
+      expect(msg, PlanNotice.blocked);
+      for (final word in ['R\$', 'Assine', 'planos', 'http', 'Pague']) {
+        expect(msg, isNot(contains(word)), reason: word);
+      }
     });
   });
 }

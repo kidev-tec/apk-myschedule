@@ -4,16 +4,17 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/paywall_flag.dart';
+import '../../core/api/plan_notice.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/auth/entry_route.dart';
 import '../../core/auth/trial_info.dart';
 import '../settings/push_init_service.dart';
-import 'plan_picker.dart';
 
-/// Tela de paywall direto (RF-F2, SPEC-fim-gratuidade-APK v1.0.0).
+/// Aviso de fim do período gratuito (RF-F2).
 ///
-/// Degustação vencida sem assinatura (`incomplete`) sempre cai aqui.
-/// Preços, mensagem e parcelas vêm do painel ([PlanPicker]).
+/// Degustação vencida sem plano (`incomplete`) sempre cai aqui. O app das
+/// lojas não vende o plano nem leva para comprar fora: o aviso é neutro
+/// ([PlanNotice]). Quem assinou no site toca em Atualizar e entra.
 class PaywallPage extends StatefulWidget {
   const PaywallPage({super.key, this.api});
 
@@ -52,11 +53,11 @@ class _PaywallPageState extends State<PaywallPage> {
     return resolveEntryRoute(_api);
   }
 
-  /// Voltou do navegador: se o pagamento já caiu, entra sem precisar tocar.
+  /// Voltou ao app: se o plano já está ativo, entra sem precisar tocar.
   Future<void> _autoRefresh() async {
     final route = await _confirmedRoute();
     if (!mounted || route == '/paywall') return;
-    // ainda em teste (o /me acabou de confirmar): pode ficar e assinar
+    // ainda em teste (o /me acabou de confirmar): fica no aviso
     if (TrialInfo.endsAt.value != null) return;
     PaywallFlag.clear();
     context.go(route);
@@ -75,7 +76,7 @@ class _PaywallPageState extends State<PaywallPage> {
     router.go('/login');
   }
 
-  /// Depois de pagar (webhook → active): refaz o /me e segue o fluxo.
+  /// Plano ativado (webhook → active): refaz o /me e segue o fluxo.
   Future<void> _refresh() async {
     final route = await _confirmedRoute();
     if (!mounted) return;
@@ -84,10 +85,7 @@ class _PaywallPageState extends State<PaywallPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           duration: Duration(seconds: 6),
-          content: Text(
-            'Ainda não vimos o pagamento. Se já pagou, aguarde um momento '
-            'e toque de novo.',
-          ),
+          content: Text('Sua conta ainda não tem um plano ativo.'),
         ),
       );
       return;
@@ -110,28 +108,22 @@ class _PaywallPageState extends State<PaywallPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Icon(
-                  Icons.workspace_premium,
+                  Icons.event_busy_outlined,
                   size: 64,
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Assine o AGENVA', // CP-4
+                  PlanNotice.title,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Assine para continuar usando o AGENVA depois do período de '
-                  'teste. Seus dados ficam guardados. Cancele quando quiser.',
-                  textAlign: TextAlign.center,
-                ),
+                Text(PlanNotice.blocked, textAlign: TextAlign.center),
                 const SizedBox(height: 24),
-                PlanPicker(api: _api, onRefresh: _refresh),
-                const SizedBox(height: 8),
-                TextButton(
+                OutlinedButton(
                   onPressed: _busy ? null : _refresh,
-                  child: const Text('Já paguei — atualizar'),
+                  child: const Text('Atualizar'),
                 ),
                 TextButton(
                   onPressed: _busy ? null : _signOut,
