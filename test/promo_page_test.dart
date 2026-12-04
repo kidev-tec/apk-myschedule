@@ -127,6 +127,9 @@ void main() {
               path: '/agenda',
               builder: (_, __) => const Scaffold(body: Text('AGENDA'))),
           GoRoute(
+              path: '/onboarding',
+              builder: (_, __) => const Scaffold(body: Text('CADASTRO'))),
+          GoRoute(
               path: '/subscription',
               builder: (_, __) =>
                   const Scaffold(body: Text('MINHA ASSINATURA'))),
@@ -194,6 +197,38 @@ void main() {
       await tester.tap(find.text('Já paguei — atualizar'));
       await tester.pumpAndSettle();
       expect(find.text('MINHA ASSINATURA'), findsOneWidget);
+    });
+
+    testWidgets('"Já paguei" fica na tela; conta nova vai ao cadastro',
+        (tester) async {
+      mock(_promo());
+      adapter.onPost('/billing/checkout',
+          (s) => s.reply(201, {'invoiceUrl': 'https://pay.asaas.com/p'}),
+          data: Matchers.any);
+      void status(String v) => adapter.onGet(
+          '/billing/subscription', (s) => s.reply(200, {'status': v}));
+      status('pilot');
+      await pump(tester);
+      expect(find.text('Já paguei'), findsNothing);
+      await pay(tester);
+      // aviso some, o botão continua
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      await tester.tap(find.text('Já paguei'));
+      await tester.pumpAndSettle();
+      expect(find.text('Já paguei'), findsOneWidget);
+
+      status('active');
+      adapter.onGet(
+          '/me',
+          (s) => s.reply(200, {
+                'subscription_status': 'active',
+                'onboarding_complete': false,
+              }));
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('CADASTRO'), findsOneWidget);
     });
 
     testWidgets('anual parcelado: mostra total, juros e prazo', (tester) async {
