@@ -43,7 +43,6 @@ import 'features/settings/settings_page.dart';
 import 'features/settings/theme_page.dart';
 import 'features/settings/working_hours_page.dart';
 import 'features/settings/push_init_service.dart';
-import 'features/terms/terms_page.dart';
 import 'core/push/push_events.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_palette.dart';
@@ -105,13 +104,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         // redirect() acima (login → onboarding/agenda conforme estado).
         path: '/',
         redirect: (_, __) => null,
-      ),
-      GoRoute(
-        path: '/terms',
-        builder: (_, state) {
-          final extra = state.extra as Map<String, dynamic>?;
-          return TermsPage(isPrivacy: extra?['isPrivacy'] == true);
-        },
       ),
       GoRoute(
         path: splashRoute,
