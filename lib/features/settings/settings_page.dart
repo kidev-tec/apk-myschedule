@@ -736,7 +736,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ListTile(
                   leading: Icon(Icons.info_outline),
                   title: Text('Versão'),
-                  subtitle: Text('2.2.0'),
+                  subtitle: Text('2.2.1'),
                 ),
                 LegalLinks(),
               ],
