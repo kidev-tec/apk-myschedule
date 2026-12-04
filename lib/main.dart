@@ -17,6 +17,8 @@ import 'core/auth/entry_route.dart';
 import 'core/api/paywall_flag.dart';
 import 'core/auth/trial_info.dart';
 import 'features/paywall/paywall_page.dart';
+import 'features/paywall/promo_page.dart';
+import 'features/paywall/subscription_page.dart';
 import 'features/paywall/trial_page.dart';
 import 'features/onboarding/onboarding_page.dart';
 import 'features/agenda/agenda_page.dart';
@@ -43,6 +45,7 @@ import 'features/settings/theme_page.dart';
 import 'features/settings/working_hours_page.dart';
 import 'features/settings/push_init_service.dart';
 import 'features/terms/terms_page.dart';
+import 'core/push/promo_link.dart';
 import 'core/push/push_events.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_palette.dart';
@@ -60,16 +63,28 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   final router = GoRouter(
     // Quem já tem sessão nunca passa pelo login: espera na abertura.
+    // o link que abriu o app fica em PendingPromo (o login vem antes dele)
+    overridePlatformDefaultLocation: true,
     initialLocation: authState.isResolving || authState.isAuthenticated
         ? splashRoute
         : '/login',
     redirect: (context, state) async {
       final isAuthenticated = authState.isAuthenticated;
+      if (!isAuthenticated && state.uri.path.startsWith(promoPrefix)) {
+        PendingPromo.code = parsePromoCode(state.uri.path);
+      }
       final target = authGate(
         isResolving: authState.isResolving,
         isAuthenticated: isAuthenticated,
         location: state.matchedLocation,
       );
+      if (!authState.isResolving) {
+        final promo = pendingPromoRoute(
+          isAuthenticated: isAuthenticated,
+          location: state.matchedLocation,
+        );
+        if (promo != null) return promo;
+      }
       if (target == resolveOnboarding) {
         // Gate de entrada (SPEC §4): /me decide paywall (incomplete) ou
         // onboarding/agenda (active/pilot/canceled/past_due).
@@ -132,6 +147,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/paywall',
         builder: (_, __) => const PaywallPage(),
+      ),
+      GoRoute(
+        path: '/promo/:code',
+        builder: (_, state) => PromoPage(code: state.pathParameters['code']!),
+      ),
+      GoRoute(
+        path: '/subscription',
+        builder: (_, __) => const SubscriptionPage(),
       ),
       GoRoute(
         path: '/agenda',
@@ -280,7 +303,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  PendingPromo.captureInitial(binding.platformDispatcher.defaultRouteName);
   await initializeDateFormatting('pt_BR', null);
 
   // Initialize Firebase (manual options p/ build de debug sem google-services.json;

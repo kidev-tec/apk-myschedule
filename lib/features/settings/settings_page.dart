@@ -11,7 +11,9 @@ import 'package:share_plus/share_plus.dart';
 import 'account_kind_card.dart';
 import 'logo_service.dart';
 import '../../core/auth/trial_info.dart';
-import '../paywall/subscription_checkout.dart';
+import '../finance/money.dart';
+import '../paywall/plan_picker.dart';
+import '../paywall/plans.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_config.dart';
 import '../../core/segment/segment_preset.dart';
@@ -96,6 +98,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   void initState() {
     super.initState();
     _loadMe();
+    _loadPlans();
     _loadGCalStatus();
   }
 
@@ -251,20 +254,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _subscriptionStatus != 'active' &&
       (_subscriptionStatus != 'pilot' || _trialEnd != null);
 
-  bool _loadingSubscription = false;
+  /// Piloto antigo nunca paga: não há plano para mostrar.
+  bool get _hasPlan => _canSubscribe || _subscriptionStatus == 'active';
 
-  /// Checkout Asaas reaproveitado (RF-F3): diálogo CPF → POST → browser.
-  Future<void> _askCpfAndCheckout() async {
-    setState(() => _loadingSubscription = true);
+  Plans? _plans;
+
+  Future<void> _loadPlans() async {
     try {
-      await runCpfCheckout(
-        context: context,
-        api: widget.api ?? ApiClient(),
-        onRefresh: _loadMe,
-      );
-    } finally {
-      if (mounted) setState(() => _loadingSubscription = false);
+      final plans = await Plans.load(widget.api ?? ApiClient());
+      if (mounted) setState(() => _plans = plans);
+    } catch (_) {
+      // sem preço no card: a tela da assinatura mostra e tenta de novo
     }
+  }
+
+  Future<void> _openSubscription() async {
+    await context.push('/subscription');
+    if (mounted) _loadMe();
   }
 
   String get _subscriptionLabel {
@@ -488,20 +494,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     leading: Icon(Icons.workspace_premium,
                         color: _subscriptionColor),
                     title: Text(_subscriptionLabel),
-                    subtitle: _subscriptionStatus == 'past_due'
-                        ? const Text('Confira no seu e-mail')
-                        : Text(_me?['name'] as String? ?? ''),
+                    subtitle: Text(_me?['name'] as String? ?? ''),
+                    onTap: _hasPlan ? _openSubscription : null,
                     trailing: _canSubscribe
                         ? TextButton(
-                            onPressed: _loadingSubscription
-                                ? null
-                                : _askCpfAndCheckout,
-                            child: const Text('Assinar agora'),
+                            onPressed: _openSubscription,
+                            child: Text(_subscriptionStatus == 'past_due'
+                                ? 'Pagar agora'
+                                : 'Assinar agora'),
                           )
-                        : null,
+                        : _hasPlan
+                            ? const Icon(Icons.chevron_right)
+                            : null,
                   ),
-                  // RF-F4: preço promocional no card (CP-2 + CP-1, sem prazo)
-                  if (_canSubscribe)
+                  // preço e mensagem do painel
+                  if (_canSubscribe &&
+                      _subscriptionStatus != 'past_due' &&
+                      _plans != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       child: Wrap(
@@ -509,24 +518,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          const Text(
-                            'R\$ 29,90/mês',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                          Text(
+                            '${formatCents(_plans!.monthlyCents)}/mês',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .tertiaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Text(
-                              'Preço promocional de lançamento — por tempo limitado',
-                              style: TextStyle(fontSize: 11),
-                            ),
-                          ),
+                          if (_plans!.promotion case final promo?)
+                            PromotionPill(promo.message, fontSize: 11),
                         ],
                       ),
                     ),
@@ -794,7 +791,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 const ListTile(
                   leading: Icon(Icons.info_outline),
                   title: Text('Versão'),
-                  subtitle: Text('2.1.2'),
+                  subtitle: Text('2.2.0'),
                 ),
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),

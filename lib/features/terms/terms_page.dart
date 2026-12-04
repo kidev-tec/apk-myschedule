@@ -13,7 +13,7 @@ class TermsPage extends StatelessWidget {
   static const _terms = '''
 **Termos de Uso — AGENVA**
 
-*Última atualização: 01/12/2026*
+*Última atualização: 04/12/2026*
 
 ## 1. O que é o app
 
@@ -55,10 +55,18 @@ manutenções. Não garantimos que o serviço seja ininterrupto.
 
 ## 7. Assinatura e cancelamento
 
-O uso do AGENVA exige assinatura ativa, cobrada mensalmente. O valor atual
-(R\$ 29,90/mês) é um preço promocional de lançamento, por tempo limitado, e
-poderá ser reajustado no futuro, com comunicação prévia. Você pode cancelar
-quando quiser — os dados permanecem legíveis (somente leitura).
+O uso do AGENVA exige assinatura ativa, nos planos **mensal** ou **anual**.
+Os preços, as promoções e as condições de cada plano aparecem no app antes
+do pagamento.
+
+- **Mensal:** renova todo mês, até você cancelar. Se a promoção tiver prazo,
+  o app mostra por quantos meses ela vale e o preço seguinte.
+- **Anual:** um pagamento vale 12 meses e não renova sozinho. À vista não tem
+  juros; parcelado no cartão pode ter, e o app mostra o total antes.
+- **Atraso:** depois do vencimento, você usa normalmente por mais 3 dias.
+  Depois, seus dados ficam disponíveis somente para leitura.
+- **Cancelamento:** você cancela a cobrança mensal quando quiser, em Minha
+  assinatura, e usa até o fim do período já pago.
 
 ## 8. Recebimento online (Asaas)
 

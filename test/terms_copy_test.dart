@@ -15,19 +15,16 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('Termos: §7 fala de assinatura e preço promocional (AC-6)',
+  testWidgets('Termos: §7 fala dos planos mensal e anual (AC-6)',
       (tester) async {
     // o Markdown renderiza lazy: viewport alto para o §7 (fim do doc)
     await tester.binding.setSurfaceSize(const Size(800, 9000));
     await pumpTerms(tester);
-    expect(
-        find.textContaining('preço promocional de lançamento',
-            findRichText: true),
-        findsOneWidget);
-    expect(find.textContaining('R\$ 29,90/mês', findRichText: true),
-        findsOneWidget);
-    expect(
-        find.textContaining('mensalmente', findRichText: true), findsOneWidget);
+    for (final text in ['renova todo mês', '12 meses', 'mais 3 dias']) {
+      expect(find.textContaining(text, findRichText: true), findsWidgets);
+    }
+    // preço fica só no app (painel), nunca fixo nos termos
+    expect(find.textContaining('29,90', findRichText: true), findsNothing);
     await tester.binding.setSurfaceSize(null);
   });
 
