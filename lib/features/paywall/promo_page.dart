@@ -31,13 +31,28 @@ class _PromoPageState extends State<PromoPage> {
   Map<String, dynamic>? _promo;
   String? _error;
   bool _busy = false;
+
+  /// Já foi para o pagamento: o "Já paguei" fica sempre à mão.
+  bool _opened = false;
+  late final AppLifecycleListener _lifecycle;
   int _count = 1;
 
   @override
   void initState() {
     super.initState();
     PendingPromo.code = null;
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_opened) _refreshPaid(silent: true);
+      },
+    );
     _load();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   @override
@@ -46,6 +61,7 @@ class _PromoPageState extends State<PromoPage> {
     // tocou em outro link com esta tela aberta
     if (old.code != widget.code) {
       _count = 1;
+      _opened = false;
       _promo = null;
       _load();
     }
@@ -96,18 +112,21 @@ class _PromoPageState extends State<PromoPage> {
     if (mounted) context.go(route);
   }
 
-  /// "Já paguei": pergunta à API. Pago, vai para Minha assinatura; não só volta
-  /// para a tela anterior, que ainda mostraria a conta sem pagar.
-  Future<void> _refreshPaid() async {
+  /// "Já paguei": pergunta à API. Pago, segue para onde a conta deve ir (conta
+  /// nova ainda faz o cadastro do negócio). [silent] = voltou do navegador.
+  Future<void> _refreshPaid({bool silent = false}) async {
     try {
       final r = await _api.dio.get('/billing/subscription');
       if (!mounted) return;
       if (r.data['status'] == 'active') {
         PaywallFlag.clear();
-        context.go('/agenda');
-        context.push('/subscription');
+        final route = await resolveEntryRoute(_api);
+        if (!mounted) return;
+        context.go(route);
+        if (route == '/agenda') context.push('/subscription');
         return;
       }
+      if (silent) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -117,7 +136,7 @@ class _PromoPageState extends State<PromoPage> {
         ),
       );
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(humanError(e))),
       );
@@ -141,6 +160,9 @@ class _PromoPageState extends State<PromoPage> {
           promoCode: promo['code'] as String,
         ),
       );
+      if (result == CheckoutResult.opened && mounted) {
+        setState(() => _opened = true);
+      }
       // preço mudou, link desligado ou esgotado: mostra como está agora
       if (result != CheckoutResult.opened && mounted) await _load();
     } finally {
@@ -272,6 +294,11 @@ class _PromoPageState extends State<PromoPage> {
           onPressed: _busy ? null : _subscribe,
           child: const Text('Assinar com esta promoção'),
         ),
+        if (_opened)
+          OutlinedButton(
+            onPressed: _busy ? null : _refreshPaid,
+            child: const Text('Já paguei'),
+          ),
         TextButton(
           onPressed: _busy ? null : _leave,
           child: const Text('Agora não'),
