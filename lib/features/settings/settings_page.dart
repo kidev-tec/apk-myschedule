@@ -255,6 +255,35 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (mounted) _loadMe();
   }
 
+  bool get _retentionOptIn => _me?['retention_opt_in'] == true;
+  bool _retentionBusy = false;
+
+  /// E-mails de novidades (SPEC-retencao RF-R8): PATCH /me parcial;
+  /// erro → mensagem humana; sucesso → /me recarregado.
+  Future<void> _toggleRetentionEmails(bool value) async {
+    if (_retentionBusy) return;
+    setState(() {
+      _retentionBusy = true;
+      _me = {...?_me, 'retention_opt_in': value};
+    });
+    try {
+      final api = widget.api ?? ApiClient();
+      await api.dio.patch('/me', data: {'retention_opt_in': value});
+      await _loadMe();
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final data = e.response?.data;
+      final msg =
+          data is Map<String, dynamic> ? data['error'] as String? : null;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(msg ?? 'Não foi possível salvar. Tente novamente.'),
+          backgroundColor: AppColors.error));
+      await _loadMe();
+    } finally {
+      if (mounted) setState(() => _retentionBusy = false);
+    }
+  }
+
   String get _subscriptionLabel {
     switch (_subscriptionStatus) {
       case 'active':
@@ -473,6 +502,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 subtitle: Text(_me?['name'] as String? ?? ''),
                 onTap: _hasPlan ? _openSubscription : null,
                 trailing: _hasPlan ? const Icon(Icons.chevron_right) : null,
+              ),
+            ),
+          // E-mails de novidades (SPEC-retencao): opt-in LGPD do owner.
+          if (_me != null)
+            Card(
+              child: SwitchListTile(
+                key: const Key('retention-emails-switch'),
+                secondary: Icon(Icons.mail_outline,
+                    color: AppColors.primaryOf(context)),
+                title: const Text('E-mails de novidades'),
+                subtitle:
+                    const Text('Novidades e lembretes da AGENVA no seu e-mail'),
+                value: _retentionOptIn,
+                onChanged: _retentionBusy ? null : _toggleRetentionEmails,
               ),
             ),
           const SizedBox(height: 8),
