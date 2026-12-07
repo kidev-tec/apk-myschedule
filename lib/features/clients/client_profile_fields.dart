@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/cep/cep_service.dart';
-import '../../core/utils/cpf.dart';
+import '../../core/utils/cpf.dart' show onlyDigits, formatCep;
 import '../../core/utils/input_masks.dart';
 
 /// Origens "como conheceu" (valor da API → rótulo).
@@ -13,13 +13,14 @@ const referralSources = <String, String>{
   'outro': 'Outro',
 };
 
-/// Estado do cadastro complementar do cliente (aniversário, apelido, CPF,
+/// Estado do cadastro complementar do cliente (aniversário, apelido,
 /// como conheceu, consentimento e endereço). Compartilhado entre o
 /// formulário de cliente e o "Adicionar cliente" do agendamento.
+/// CPF: campo removido (minimização LGPD, SPEC-seguranca-lgpd RF-S1 —
+/// a API ignora o campo em payloads antigos).
 class ClientProfileData {
   final nickname = TextEditingController();
   final birthday = TextEditingController(); // DD/MM/AAAA
-  final cpf = TextEditingController();
   final zip = TextEditingController();
   final street = TextEditingController();
   final number = TextEditingController();
@@ -37,7 +38,6 @@ class ClientProfileData {
       final dt = DateTime.parse(j['birthday'] as String);
       birthday.text = _ddmmyyyy(dt);
     }
-    cpf.text = formatCpf(j['cpf'] as String?);
     referralSource = referralSources.containsKey(j['referral_source'])
         ? j['referral_source'] as String
         : null;
@@ -65,7 +65,6 @@ class ClientProfileData {
     return {
       'nickname': nickname.text.trim(),
       if (b != null) 'birthday': b.toIso8601String().split('T')[0],
-      'cpf': onlyDigits(cpf.text),
       'referral_source': referralSource,
       'marketing_consent': marketingConsent,
       'address': {
@@ -84,7 +83,6 @@ class ClientProfileData {
     for (final c in [
       nickname,
       birthday,
-      cpf,
       zip,
       street,
       number,
@@ -101,8 +99,7 @@ class ClientProfileData {
       '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 }
 
-/// Campos do cadastro complementar. Deve ficar dentro de um [Form]
-/// (o CPF tem validador).
+/// Campos do cadastro complementar. Deve ficar dentro de um [Form].
 class ClientProfileFields extends StatefulWidget {
   final ClientProfileData data;
   final CepService? cepService;
@@ -205,20 +202,6 @@ class _ClientProfileFieldsState extends State<ClientProfileFields> {
             prefixIcon: Icon(Icons.cake_outlined),
             suffixIcon: Icon(Icons.calendar_today),
           ),
-        ),
-        gap,
-        TextFormField(
-          key: const Key('client-cpf'),
-          controller: d.cpf,
-          keyboardType: TextInputType.number,
-          inputFormatters: [DigitsMaskFormatter(11, maskCpf)],
-          decoration: const InputDecoration(
-            labelText: 'CPF (opcional)',
-            prefixIcon: Icon(Icons.assignment_ind_outlined),
-          ),
-          validator: (v) => (v == null || v.trim().isEmpty || isValidCpf(v))
-              ? null
-              : 'CPF inválido',
         ),
         gap,
         DropdownButtonFormField<String>(
