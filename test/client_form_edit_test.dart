@@ -190,8 +190,6 @@ void main() {
     await tester.enterText(
         find.widgetWithText(TextFormField, 'WhatsApp *'), '14999990005');
     await tester.enterText(find.byKey(const Key('client-nickname')), 'Dudu');
-    await tester.enterText(
-        find.byKey(const Key('client-cpf')), '529.982.247-25');
 
     // CEP com 8 dígitos busca e preenche rua/bairro/cidade/UF
     await tester.ensureVisible(find.byKey(const Key('client-zip')));
@@ -217,7 +215,8 @@ void main() {
 
     final body = requests.singleWhere((r) => r.method == 'POST').body as Map;
     expect(body['nickname'], 'Dudu');
-    expect(body['cpf'], '52998224725');
+    // RF-S1 (SPEC-seguranca-lgpd): campo CPF removido — payload sem cpf
+    expect(body.containsKey('cpf'), isFalse);
     expect(body['referral_source'], 'indicacao');
     expect(body['marketing_consent'], isTrue);
     expect(body['address'], {
@@ -232,28 +231,8 @@ void main() {
     expect(find.text('LISTA CLIENTES'), findsOneWidget);
   });
 
-  testWidgets('CPF inválido bloqueia o salvar com mensagem', (tester) async {
-    _tall(tester);
-    final router = GoRouter(initialLocation: '/clients/new', routes: [
-      GoRoute(
-          path: '/clients/new', builder: (_, __) => ClientFormPage(api: api)),
-    ]);
-    await tester.pumpWidget(
-        ProviderScope(child: MaterialApp.router(routerConfig: router)));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Nome *'), 'Zé');
-    await tester.enterText(
-        find.widgetWithText(TextFormField, 'WhatsApp *'), '14999990006');
-    await tester.enterText(
-        find.byKey(const Key('client-cpf')), '111.111.111-11');
-    await tester.ensureVisible(find.text('Criar cliente'));
-    await tester.tap(find.text('Criar cliente'));
-    await tester.pumpAndSettle();
-    expect(find.text('CPF inválido'), findsOneWidget);
-    expect(requests.where((r) => r.method == 'POST'), isEmpty);
-  });
-
-  testWidgets('edição carrega o cadastro completo', (tester) async {
+  testWidgets('edição carrega o cadastro completo (sem campo CPF)',
+      (tester) async {
     _tall(tester);
     adapter.onGet(
         '/clients/abc-9',
@@ -261,7 +240,6 @@ void main() {
               'id': 'abc-9',
               'name': 'Eduardo',
               'phone_e164': '5514999990005',
-              'cpf': '52998224725',
               'nickname': 'Dudu',
               'referral_source': 'instagram',
               'marketing_consent': true,
@@ -280,7 +258,6 @@ void main() {
     String txt(String k) =>
         tester.widget<TextFormField>(find.byKey(Key(k))).controller!.text;
     expect(txt('client-nickname'), 'Dudu');
-    expect(txt('client-cpf'), '529.982.247-25');
     expect(txt('client-zip'), '17012-000');
     expect(txt('client-city'), 'Bauru');
     expect(find.text('Instagram'), findsOneWidget);
@@ -320,7 +297,7 @@ void main() {
     expect(find.text('LISTA CLIENTES'), findsNothing);
   });
 
-  testWidgets('CEP e CPF só aceitam dígitos/máscara e no tamanho certo',
+  testWidgets('CEP só aceita dígitos/máscara e no tamanho certo',
       (tester) async {
     _tall(tester);
     final router = GoRouter(initialLocation: '/clients/new', routes: [
@@ -339,8 +316,7 @@ void main() {
     await tester.enterText(
         find.byKey(const Key('client-zip')), '1198888777701310100');
     expect(txt('client-zip'), '11988-887');
-    await tester.enterText(
-        find.byKey(const Key('client-cpf')), '529982247251234abc');
-    expect(txt('client-cpf'), '529.982.247-25');
+    // RF-S1: campo CPF não existe mais no cadastro
+    expect(find.byKey(const Key('client-cpf')), findsNothing);
   });
 }

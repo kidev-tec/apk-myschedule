@@ -155,18 +155,14 @@ void main() {
     expect(posted.last['notes'], 'Prefere café');
   });
 
-  testWidgets('CPF inválido continua bloqueando após recolher Mais dados',
+  testWidgets(
+      'cadastro completo não tem mais campo CPF (RF-S1, minimização LGPD)',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_wrapWithApi(api));
     await tester.pumpAndSettle();
-    adapter.onPost(
-        '/clients',
-        (s) => s.reply(
-            201, {'id': 'cpf', 'name': 'Lia', 'phone_e164': '5514999990008'}),
-        data: Matchers.any);
     await tester.tap(find.text('Adicionar cliente'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextFormField, 'Nome *'), 'Lia');
@@ -174,17 +170,8 @@ void main() {
         find.widgetWithText(TextFormField, 'WhatsApp *'), '14999990008');
     await tester.tap(find.text('Mais dados'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('client-cpf')), '11111111111');
-    await tester.tap(find.text('Mais dados'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Criar e usar'));
-    await tester.tap(find.text('Criar e usar'));
-    await tester.pumpAndSettle();
-    expect(posted, isEmpty);
-    expect(find.byType(BottomSheet), findsOneWidget);
-    await tester.tap(find.text('Mais dados'));
-    await tester.pumpAndSettle();
-    expect(find.text('CPF inválido'), findsOneWidget);
+    expect(find.byKey(const Key('client-cpf')), findsNothing);
+    expect(find.text('CPF (opcional)'), findsNothing);
   });
 
   testWidgets(

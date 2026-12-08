@@ -526,7 +526,7 @@ class _BookingWizardPageState extends ConsumerState<BookingWizardPage> {
         text: RegExp(r'^[0-9()\s+-]+$').hasMatch(q) ? maskPhoneBr(q) : '');
     final emailCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
-    // "Mais dados": e-mail, apelido, aniversário, CPF, origem, LGPD, endereço
+    // "Mais dados": e-mail, apelido, aniversário, origem, LGPD, endereço
     final profile = ClientProfileData();
     var moreOpened = false;
     final formKey = GlobalKey<FormState>();
@@ -667,8 +667,7 @@ class _BookingWizardPageState extends ConsumerState<BookingWizardPage> {
                         tilePadding: EdgeInsets.zero,
                         childrenPadding: const EdgeInsets.only(bottom: 8),
                         title: const Text('Mais dados'),
-                        subtitle:
-                            const Text('E-mail, aniversário, CPF, endereço…'),
+                        subtitle: const Text('E-mail, aniversário, endereço…'),
                         onExpansionChanged: (open) {
                           if (open) moreOpened = true;
                         },
