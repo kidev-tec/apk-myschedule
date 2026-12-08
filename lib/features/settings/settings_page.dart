@@ -20,6 +20,7 @@ import '../../core/storage/onboarding_store.dart';
 import '../../theme/app_theme.dart';
 import 'gcal_service.dart';
 import '../agenda/booking_logic.dart' show bufferOptionsMin, bufferLabel;
+import 'legal_links.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   final ApiClient? api; // DI pra testes (mesma padrão do client_form)
@@ -772,25 +773,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           // App info
           Text('App', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          Card(
+          const Card(
             child: Column(
               children: [
-                const ListTile(
+                ListTile(
                   leading: Icon(Icons.info_outline),
                   title: Text('Versão'),
-                  subtitle: Text('2.2.0'),
+                  subtitle: Text('2.2.1'),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.privacy_tip_outlined),
-                  title: const Text('Política de privacidade'),
-                  onTap: () =>
-                      context.push('/terms', extra: {'isPrivacy': true}),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: const Text('Termos de uso'),
-                  onTap: () => context.push('/terms'),
-                ),
+                LegalLinks(),
               ],
             ),
           ),
