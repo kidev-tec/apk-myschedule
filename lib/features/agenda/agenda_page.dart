@@ -17,6 +17,7 @@ import '../../core/utils/duration_text.dart';
 import '../../core/utils/phone_br.dart';
 import '../../core/api/paywall_flag.dart';
 import '../paywall/trial_page.dart';
+import 'widgets/trial_banner.dart';
 import '../../core/update/update_service.dart';
 import '../../theme/app_theme.dart';
 import '../clients/public_link_badge.dart';
@@ -426,6 +427,11 @@ class _AgendaPageState extends ConsumerState<AgendaPage> {
                         ),
                 ),
                 const TrialBanner(),
+                // Banner de assinatura (SPEC-retencao RF-R8): degustação
+                // acabando ou sem plano → CTA pro site (APK é distribuição
+                // direta, fora de lojas).
+                SubscriptionBanner(
+                    api: ref.read(agendaApiProvider), now: DateTime.now),
                 // Banner de paywall (RF-14): aparece quando a API devolve 402
                 ValueListenableBuilder<String?>(
                   valueListenable: PaywallFlag.lastMessage,
