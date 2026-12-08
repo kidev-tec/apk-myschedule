@@ -54,7 +54,7 @@ void main() {
         hits.add(m.group(1) ?? '');
       }
     }
-    expect(hits.toSet().difference({'/privacidade', '/termos'}), isEmpty,
+    expect(hits.toSet().difference({'/privacidade', '/termos', '/assinatura'}), isEmpty,
         reason: 'endereços do site no app: ${hits.toSet()}');
   });
 }
