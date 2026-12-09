@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'push_init_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +27,10 @@ import 'legal_links.dart';
 class SettingsPage extends ConsumerStatefulWidget {
   final ApiClient? api; // DI pra testes (mesma padrão do client_form)
   final PushInitService? push; // DI pra testes
-  const SettingsPage({super.key, this.api, this.push});
+  /// RF-S3: destino do JSON exportado. Padrão = arquivo temporário +
+  /// share sheet nativo. Injetável em teste (IO real não roda no FakeAsync).
+  final Future<void> Function(String body)? exportSink;
+  const SettingsPage({super.key, this.api, this.push, this.exportSink});
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
@@ -38,6 +43,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool? _gcalConnected; // null = verificando
   bool _gcalBusy = false;
   bool _logoBusy = false;
+  bool _exportBusy = false; // RF-S3: bloqueia double-tap na exportação
   final _gcal = GCalService();
   final _logoService = LogoService();
 
@@ -187,6 +193,57 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   int get _bufferMin => _me?['buffer_min'] as int? ?? 0;
+
+  /// RF-S3 (SPEC-seguranca-lgpd): exportação dos dados do titular.
+  /// GET /v1/me/export → JSON indentado em arquivo temporário → share
+  /// sheet nativo (o usuário escolhe salvar/enviar). GET = leitura,
+  /// isento de paywall; API limita 1/hora por business.
+  Future<void> _exportData() async {
+    setState(() => _exportBusy = true);
+    try {
+      final api = widget.api ?? ApiClient();
+      final resp = await api.dio.get('/me/export');
+      final body = const JsonEncoder.withIndent('  ').convert(resp.data);
+      await (widget.exportSink ?? _exportToFileAndShare)(body);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Seus dados foram exportados')),
+      );
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final msg = e.response?.data is Map
+          ? (e.response!.data['error'] as String? ??
+              'Não foi possível exportar agora. Tente de novo.')
+          : 'Não foi possível exportar agora. Tente de novo.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Não foi possível exportar agora. Tente de novo.'),
+            backgroundColor: AppColors.error),
+      );
+    } finally {
+      if (mounted) setState(() => _exportBusy = false);
+    }
+  }
+
+  /// Produção: JSON em arquivo temporário + share sheet nativo (o usuário
+  /// escolhe salvar ou enviar). Injetável como exportSink em testes.
+  Future<void> _exportToFileAndShare(String body) async {
+    final dir = await getTemporaryDirectory();
+    final ts = DateTime.now().toIso8601String().replaceAll(':', '-');
+    final file = File('${dir.path}/agenva-meus-dados-$ts.json');
+    await file.writeAsString(body);
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path)],
+        text: 'Seus dados AGENVA (LGPD art. 18, II)',
+      ),
+    );
+  }
 
   /// Intervalo padrão entre atendimentos (folga depois de cada um). Dá pra
   /// trocar por agendamento no wizard; aqui é o valor que já vem marcado.
@@ -754,6 +811,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   title: const Text('Sair da conta',
                       style: TextStyle(color: AppColors.error)),
                   onTap: _signOut,
+                ),
+                const Divider(height: 1),
+                // Exportar dados (LGPD art. 18, II): baixa tudo que temos do
+                // titular (GET /v1/me/export) e abre o share sheet nativo.
+                ListTile(
+                  leading: const Icon(Icons.file_download_outlined),
+                  title: const Text('Exportar meus dados',
+                      style: TextStyle(fontSize: 13)),
+                  subtitle: _exportBusy
+                      ? const Text('Preparando arquivo…',
+                          style: TextStyle(fontSize: 11))
+                      : null,
+                  enabled: !_exportBusy,
+                  onTap: _exportBusy ? null : _exportData,
                 ),
                 const Divider(height: 1),
                 // Excluir conta (LGPD art. 18, VI): discreta mas acessível.
