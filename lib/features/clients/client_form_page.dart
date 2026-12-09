@@ -27,7 +27,7 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
 
-  /// Aniversário, apelido, CPF, como conheceu, consentimento e endereço.
+  /// Aniversário, apelido, como conheceu, consentimento e endereço.
   final _profile = ClientProfileData();
 
   /// Informações sobre o cliente (privadas do prestador).
