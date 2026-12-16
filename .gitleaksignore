@@ -1,0 +1,8 @@
+# Fingerprints revisadas (builder GOV-1, 2026-12-16): Firebase Android client keys (públicas por design, ver README Firebase), strings residuais de histórico e chaves sintéticas de fixture (test/core/local_cache_test.dart). Segredo real = rotacionar, jamais ignore.
+0882f2463f8e638bbed5e8dc7816b4971c87c8e7:android/app/google-services.json:gcp-api-key:23
+7ec29ba5da1de88d1cbb40faa10339dae48f9552:android/app/google-services.json:gcp-api-key:23
+00d1444c419c8465dcbedc442b2de2ef0ccd72db:lib/main.dart:gcp-api-key:162
+55d56a892915822748e9dc84aeb64cc21af877ac:test/core/local_cache_test.dart:generic-api-key:30
+55d56a892915822748e9dc84aeb64cc21af877ac:test/core/local_cache_test.dart:generic-api-key:41
+dec0cbf67b74750bfb4f85d2961df37b23378885:lib/main.dart:gcp-api-key:107
+bf79e5f3c300c2a1f382f07ae816d5909408641f:lib/main.dart:gcp-api-key:104
